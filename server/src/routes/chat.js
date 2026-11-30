@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { db } from '../db.js'
 import { authRequired, requireRole, verifyToken, signScoped, verifyScoped } from '../auth.js'
-import { id, now, notify, audit } from '../util.js'
+import { id, now, notify, notifAllowed, audit } from '../util.js'
 import { pushToUser, getOnlineUsers, onUserOnline } from '../ws/chatHub.js'
 import { indexChatMessage, removeEmbedding } from '../ai/ragIndex.js'
 import { transcribeAudio } from '../ai/transcribe.js'
@@ -1246,6 +1246,9 @@ export function deliver(conv, msgRow, sender, mentioned = []) {
       // `mention`: this person was @mentioned, so it plays the mention sound.
       alert: uid !== sender.id && !quiet.has(uid), title: chatTitle, preview: inAppLine,
       mention: uid !== sender.id && pinged.has(uid),
+      // Whether it was also pushed: a page in the background only sounds for
+      // what the person wants notifications of.
+      push: uid !== sender.id && (pinged.has(uid) || notifAllowed(uid, 'chat_message')),
     })
   }
   indexChatMessage(msgRow.id) // RAG: index every delivered message (text/upload/forward)
