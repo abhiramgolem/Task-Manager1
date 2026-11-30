@@ -5,6 +5,29 @@
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 
+// A notification cannot carry its own sound on the web, only the system's. So
+// for a mention the open VoTask pages are asked to make the mention sound
+// (components/InAppChatAlert.tsx): true if one of them did. Pages that cannot
+// (a frozen tab, a phone's background, one never clicked) say so or say
+// nothing, and the notification then sounds as usual.
+function mentionHeardIn(wins, d) {
+  if (!wins.length) return Promise.resolve(false)
+  return new Promise((done) => {
+    const t = setTimeout(() => done(false), 1000)
+    const end = (heard) => { clearTimeout(t); done(heard) }
+    let left = wins.length
+    for (const w of wins) {
+      const ch = new MessageChannel()
+      ch.port1.onmessage = (m) => {
+        left--
+        if (m.data && m.data.heard) end(true)
+        else if (!left) end(false)
+      }
+      try { w.postMessage({ type: 'votask-mention', id: d.id || '', cid: d.cid || '' }, [ch.port2]) } catch (_) { left-- }
+    }
+  })
+}
+
 self.addEventListener('push', (e) => {
   let d = {}
   try { d = e.data ? e.data.json() : {} } catch (_) {}
@@ -19,8 +42,12 @@ self.addEventListener('push', (e) => {
     // there the notification is always shown, silently while VoTask is open.
     const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/.test(navigator.userAgent)
     if (inFront && !safari) return
+    const silent = d.mention ? await mentionHeardIn(wins, d) : inFront
     await self.registration.showNotification(d.title || 'VoTask', {
-      silent: inFront,
+      silent,
+      // The app's triple buzz, where the browser vibrates (Android). Not with
+      // silent: the two together are an error.
+      ...(d.mention && !silent ? { vibrate: [180, 90, 180, 90, 260] } : {}),
       body: d.body || '',
       // One per chat, as on the phone: a new message replaces that chat's
       // notification, and renotify makes it sound again.

@@ -106,7 +106,7 @@ export function removeDeviceToken(token) {
 export async function sendPushToUser(userId, { title, body, data, tag, rich, mention }) {
   if (!userId) return
   // The same notification to the browsers this person turned it on in.
-  sendWebPush(userId, { title, body, tag, data }).catch(() => {})
+  sendWebPush(userId, { title, body, tag, data, mention }).catch(() => {})
   const rows = db.prepare('SELECT token, chime, app_build FROM device_tokens WHERE user_id=?').all(userId)
   await sendToDevices(rows, { title, body, data, tag, rich, mention })
 }

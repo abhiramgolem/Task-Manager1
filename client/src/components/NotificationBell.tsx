@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { Ic } from '../ui'
 import { notifTarget, replacesEntry } from '../lib/notifTarget'
-import { playNotifSound } from '../lib/notifSound'
+import { playNotifSound, playMention, mentionHeard } from '../lib/notifSound'
 import { clearTray } from '../push'
 
 interface Notif {
@@ -40,6 +40,8 @@ const NOTIF_ICON: Record<string, { name: Parameters<typeof Ic>[0]['name']; tone:
 // (routes/tasks.js) — "X mentioned you on "Task"" vs "X commented on "Task"".
 const isMention = (n: Notif) =>
   n.type === 'chat_mention' || (n.type === 'task_comment' && /^[^"]* mentioned you on "/.test(n.message))
+// What its sound is known by: the message or comment (lib/notifSound.ts).
+const soundIdOf = (n: Notif) => n.message_id || n.comment_id || n.id
 
 function NotifIcon({ type }: { type: string }) {
   const cfg = NOTIF_ICON[type]
@@ -120,15 +122,18 @@ export default function NotificationBell() {
     const fresh: Notif[] = seen ? d.items.filter((n: Notif) => !n.read && !seen.has(n.id)) : []
     seenIds.current = new Set(d.items.map((n: Notif) => n.id))
     // A new notification just arrived → vibrate the bell and play the chime,
-    // or the mention sound if someone @mentioned you. A chat mention has
-    // usually just played it already through the in-app banner
-    // (InAppChatAlert); it is not played a second time on the next poll.
+    // or the mention sound if someone @mentioned you. A mention has usually
+    // been heard already, through the in-app banner or with its browser
+    // notification (InAppChatAlert), perhaps minutes ago while the tab was
+    // hidden; it is not played a second time here.
     if (prevUnread.current !== null && d.unread > prevUnread.current) {
       setVibrating(true)
       setTimeout(() => setVibrating(false), 800)
       if (soundOnRef.current) {
-        if (fresh.some(isMention)) playNotifSound('votask_mention', { unlessPlayedWithinMs: 20000 })
-        else playChime()
+        const unheard = fresh.filter((n) => !(isMention(n) && mentionHeard(soundIdOf(n))))
+        const mention = unheard.find(isMention)
+        if (mention) void playMention(soundIdOf(mention))
+        else if (unheard.length || !fresh.length) playChime()
       }
     }
     prevUnread.current = d.unread

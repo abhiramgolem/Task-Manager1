@@ -74,12 +74,17 @@ function targetOf(d = {}) {
 // Fire-and-forget to every browser of this person. Never throws. A browser the
 // push service says is gone (404/410: notifications switched off, site data
 // cleared) is dropped.
-export async function sendWebPush(userId, { title, body, tag, data }) {
+// `mention`: an open page plays the mention sound for it (public/sw.js), known
+// by the message or comment so it is heard once however many ways it arrives.
+export async function sendWebPush(userId, { title, body, tag, data, mention }) {
   if (!userId) return
   const rows = db.prepare('SELECT endpoint, p256dh, auth FROM web_push_subs WHERE user_id=?').all(userId)
   if (!rows.length) return
   try { vapid() } catch (e) { console.warn('  [web-push] keys:', e.message); return }
-  const payload = JSON.stringify({ title: title || 'VoTask', body: body || '', tag: tag || undefined, url: targetOf(data), type: data?.type || '' })
+  const payload = JSON.stringify({
+    title: title || 'VoTask', body: body || '', tag: tag || undefined, url: targetOf(data), type: data?.type || '',
+    ...(mention ? { mention: 1, id: data?.messageId || data?.commentId || '', cid: data?.conversationId || '' } : {}),
+  })
   await Promise.all(rows.map(async (r) => {
     try {
       // urgency high: delivered at once, as a phone's high-priority push is.
