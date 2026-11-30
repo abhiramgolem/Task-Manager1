@@ -103,10 +103,10 @@ export function removeDeviceToken(token) {
 // a missing channel lands in Firebase's plain fallback one). A rich chat line
 // needs nothing here: the phone picks the channel itself from the
 // chat_mention type (ChatNotifier.java).
-export async function sendPushToUser(userId, { title, body, data, tag, rich, mention }) {
+export async function sendPushToUser(userId, { title, body, data, tag, rich, mention, soundId }) {
   if (!userId) return
   // The same notification to the browsers this person turned it on in.
-  sendWebPush(userId, { title, body, tag, data, mention }).catch(() => {})
+  sendWebPush(userId, { title, body, tag, data, mention, soundId }).catch(() => {})
   const rows = db.prepare('SELECT token, chime, app_build FROM device_tokens WHERE user_id=?').all(userId)
   await sendToDevices(rows, { title, body, data, tag, rich, mention })
 }

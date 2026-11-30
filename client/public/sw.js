@@ -5,12 +5,12 @@
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 
-// A notification cannot carry its own sound on the web, only the system's. So
-// for a mention the open VoTask pages are asked to make the mention sound
-// (components/InAppChatAlert.tsx): true if one of them did. Pages that cannot
-// (a frozen tab, a phone's background, one never clicked) say so or say
+// A notification cannot carry its own sound on the web, only the system's, the
+// same for everything. So the open VoTask pages are asked to make VoTask's: the
+// mention's or the chime (components/InAppChatAlert.tsx): true if one of them
+// did. Pages that cannot (a frozen tab, one never clicked) say so or say
 // nothing, and the notification then sounds as usual.
-function mentionHeardIn(wins, d) {
+function heardInPage(wins, d) {
   if (!wins.length) return Promise.resolve(false)
   return new Promise((done) => {
     const t = setTimeout(() => done(false), 1000)
@@ -23,7 +23,7 @@ function mentionHeardIn(wins, d) {
         if (m.data && m.data.heard) end(true)
         else if (!left) end(false)
       }
-      try { w.postMessage({ type: 'votask-mention', id: d.id || '', cid: d.cid || '' }, [ch.port2]) } catch (_) { left-- }
+      try { w.postMessage({ type: 'votask-sound', mention: !!d.mention, id: d.id || '', cid: d.cid || '' }, [ch.port2]) } catch (_) { left-- }
     }
   })
 }
@@ -42,7 +42,9 @@ self.addEventListener('push', (e) => {
     // there the notification is always shown, silently while VoTask is open.
     const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/.test(navigator.userAgent)
     if (inFront && !safari) return
-    const silent = d.mention ? await mentionHeardIn(wins, d) : inFront
+    // A phone's page cannot play in the background: not asked, so no delay.
+    const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent)
+    const silent = inFront && !d.mention ? true : phone && !inFront ? false : await heardInPage(wins, d)
     await self.registration.showNotification(d.title || 'VoTask', {
       silent,
       // The app's triple buzz, where the browser vibrates (Android). Not with

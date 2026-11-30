@@ -174,12 +174,20 @@ export function notify(orgId, userId, type, message, taskId = null, link = null,
        VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`
     ).run(nid, orgId, userId, type, message, taskId, conversationId, messageId, commentId, tag || null, now())
   }
+  // What its sound is known by in a browser, where it may arrive by push, by
+  // the live socket and on the bell, and is heard once (client lib/notifSound.ts):
+  // the message or comment it announces, which all three know. Only for what
+  // announces it: a reaction or a reminder names a message heard long ago.
+  const reaction = String(push?.tag || '').startsWith('react_')
+  const soundId = ((type === 'chat_message' || type === 'chat_mention') && !reaction && messageId)
+    || (type === 'task_comment' && commentId) || nid
   sendPushToUser(userId, {
     title: push?.title || PUSH_TITLES[type] || 'SmartTask',
     body: push?.body || message,
     tag,
     rich: push?.rich,
     mention: !!push?.mention,
+    soundId,
     data: { type, taskId, conversationId, messageId, commentId },
   }).catch(() => {})
 }

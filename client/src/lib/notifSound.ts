@@ -1,8 +1,8 @@
 // VoTask's notification sounds inside the app: the same files the phone's
-// notifications play (android res/raw), so a mention sounds the same whether
-// it arrives as a push or while VoTask is open.
+// notifications play (android res/raw), so a notification sounds the same on
+// the phone and on the website, as a push or while VoTask is open.
 //
-//   votask_chime    tasks and everything else the bell announces
+//   votask_chime    messages, tasks and everything else
 //   votask_mention  someone @mentioned you — its own sound, as in Cliq, so it
 //                   can be told from the rest without looking: three rising
 //                   tings, louder than the chime, and on a phone the same
@@ -43,8 +43,8 @@ function restLater() {
 
 const running = (c: AudioContext) => (c.state as string) === 'running'
 
-/** The shared context, running — or null if the browser will not let it play now. */
-export async function notifAudio(): Promise<AudioContext | null> {
+/** The context, running — or null if the browser will not let it play now. */
+async function notifAudio(): Promise<AudioContext | null> {
   try {
     const c = context()
     if (!c) return null
@@ -95,8 +95,8 @@ export function unlockNotifSound() {
       const c = context()
       if (!c) return
       c.resume().then(() => { unlocked = running(c); restLater() }).catch(() => {})
-      // Ready beforehand: a mention may arrive in a hidden tab or on a slow line.
-      buffer(c, 'votask_mention').catch(() => {})
+      // Ready beforehand: one may arrive in a hidden tab or on a slow line.
+      for (const name of ['votask_chime', 'votask_mention'] as const) buffer(c, name).catch(() => {})
     } catch {}
   }
   // The events Safari counts as the person acting; touchstart is not one.
@@ -132,54 +132,70 @@ export function playNotifSound(name: NotifSound) {
   void prepare(name).then((play) => play?.())
 }
 
-// --- A mention, heard once ---------------------------------------------------
-// One mention reaches this browser up to three ways: the live socket (in every
-// open tab), the browser notification's push, and the bell's next look. Which
-// comes first varies, so each asks here by the mention's id (its message's or
-// comment's), and only the first one to play it makes a sound.
-const HEARD_KEY = 'votask_mentions_heard'
+// --- One notification, heard once --------------------------------------------
+// One notification reaches this browser up to three ways: the live socket (in
+// every open tab), the browser notification's push, and the bell's next look.
+// Which comes first varies, so each asks here by the same id (server util.js
+// notify `soundId`), and only the first one to play it makes a sound.
+const HEARD_KEY = 'votask_sounds_heard'
+const AT_KEY = 'votask_sound_at'
+// Several lines in a row chime once, not once per line. A mention is never
+// lost in a burst.
+const BURST_MS = 3000
 const heardHere = new Set<string>()
 function heardIds(): string[] {
   try { const v = JSON.parse(localStorage.getItem(HEARD_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
 }
-/** Whether this mention has already sounded in this browser. */
-export const mentionHeard = (id: string) => !!id && (heardHere.has(id) || heardIds().includes(id))
+/** Whether this notification has already sounded in this browser. */
+export const alertHeard = (id: string) => !!id && (heardHere.has(id) || heardIds().includes(id))
 function markHeard(id: string) {
   if (!id) return
   heardHere.add(id)
-  try { localStorage.setItem(HEARD_KEY, JSON.stringify([...heardIds().filter((x) => x !== id), id].slice(-40))) } catch {}
+  try { localStorage.setItem(HEARD_KEY, JSON.stringify([...heardIds().filter((x) => x !== id), id].slice(-100))) } catch {}
+}
+// Shared by the tabs, so a burst is one chime however many are open.
+let lastHere = 0
+function lastSoundAt() {
+  try { return Math.max(lastHere, Number(localStorage.getItem(AT_KEY)) || 0) } catch { return lastHere }
+}
+function soundedNow() {
+  lastHere = Date.now()
+  try { localStorage.setItem(AT_KEY, String(lastHere)) } catch {}
 }
 
-/** Sound a mention, unless it already has. True if it has been heard, now or before. */
-export async function playMention(id: string): Promise<boolean> {
-  if (mentionHeard(id)) return true
-  buzz('votask_mention')
+/** Sound a notification, unless it already has. True if it has been heard, now or before. */
+export async function playAlert(name: NotifSound, id: string): Promise<boolean> {
+  if (alertHeard(id)) return true
+  buzz(name)
   const asked = Date.now()
-  const play = await prepare('votask_mention')
+  const play = await prepare(name)
   if (!play) return false
   // Tabs take turns, so two of them cannot both find it unheard.
   const turn = () => {
-    if (mentionHeard(id)) return true
+    if (alertHeard(id)) return true
     if (Date.now() - asked > 5000) return false
-    play()
+    const since = Date.now() - lastSoundAt()
+    if (name === 'votask_mention' || since < 0 || since > BURST_MS) { play(); soundedNow() }
     markHeard(id)
     return true
   }
   const locks = (navigator as any).locks
   if (!id || !locks?.request) return turn()
-  try { return await locks.request('votask-mention', turn) } catch { return turn() }
+  try { return await locks.request('votask-sound', turn) } catch { return turn() }
 }
 
 /**
  * The same while VoTask is NOT what the person is looking at (tab hidden, or
- * another window in front). On a computer the page itself makes the mention
- * sound, because a browser notification can only make the system's. On a phone
- * it must not: there the notification does it, with the phone's own ring or
- * vibrate setting, and in the app it has the mention sound already. Muted on
- * the bell means muted here.
+ * another window in front). On a computer the page itself makes the sound,
+ * because a browser notification can only make the system's, the same for
+ * everything. On a phone it must not: there the notification does it, with the
+ * phone's own ring or vibrate setting, and in the app it has VoTask's sounds
+ * already. Muted on the bell means muted here.
  */
-export async function playMentionAway(id: string): Promise<boolean> {
-  if (Capacitor.isNativePlatform() || isPhone()) return false
+export async function playAlertAway(name: NotifSound, id: string): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) return false
+  if (alertHeard(id)) return true
+  if (isPhone()) return false
   try { if (localStorage.getItem('notifSound') === 'off') return false } catch {}
-  return playMention(id)
+  return playAlert(name, id)
 }
