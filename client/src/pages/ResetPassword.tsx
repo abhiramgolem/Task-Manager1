@@ -27,7 +27,7 @@ export default function ResetPassword() {
     setErr('')
     if (!token) { setErr('This reset link is missing its token.'); return }
     if (password.length < 8) { setErr('Password must be at least 8 characters.'); return }
-    if (isCommonPassword(password)) { setErr('That password is too common â€” please choose a stronger one.'); return }
+    if (isCommonPassword(password)) { setErr('That password is too common — please choose a stronger one.'); return }
     if (!passwordStrength(password).ok) { setErr('Please choose a stronger password (mix letters, numbers & symbols).'); return }
     setBusy(true)
     try { await api.post('/auth/reset-password', { token, password }); setDone(true) }
