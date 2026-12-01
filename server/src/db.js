@@ -1381,6 +1381,9 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_tasks_org ON tasks(org_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
+    -- The meetings list counts each meeting's tasks; without this it read the
+    -- whole tasks table once per meeting.
+    CREATE INDEX IF NOT EXISTS idx_tasks_meeting ON tasks(meeting_id);
     CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
     CREATE INDEX IF NOT EXISTS idx_task_deps_on ON task_dependencies(depends_on_task_id);

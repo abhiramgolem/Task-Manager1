@@ -72,7 +72,7 @@ export function answerQuery(rawQuery, user) {
 
   // from a meeting / yesterday's meeting
   if (/meeting/.test(q)) {
-    let meetings = db.prepare('SELECT * FROM meetings WHERE org_id = ? ORDER BY meeting_date DESC').all(user.org_id)
+    let meetings = db.prepare('SELECT id, title, meeting_date FROM meetings WHERE org_id = ? ORDER BY meeting_date DESC').all(user.org_id)
     let target = meetings[0]
     if (/yesterday/.test(q)) {
       const yi = addDays(localDay(), -1)
