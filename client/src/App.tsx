@@ -683,9 +683,13 @@ export default function App() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/signup" element={user ? <Navigate to="/" replace /> : <Signup />} />
-      <Route path="/accept-invite" element={user ? <Navigate to="/" replace /> : <AcceptInvite />} />
       <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPassword />} />
-      <Route path="/reset-password" element={user ? <Navigate to="/" replace /> : <ResetPassword />} />
+      {/* Emailed links: never gated on being signed out. The mail is often opened
+          in a browser that still holds a session (asked for on the phone, opened
+          on the laptop), and sending that person to "/" looked like the link had
+          logged them in without asking for a password. */}
+      <Route path="/accept-invite" element={<AcceptInvite />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/hrms-login" element={<HrmsLogin />} />
       <Route path="/privacy" element={<PrivacyPolicy />} />

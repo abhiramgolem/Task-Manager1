@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import PasswordStrength from '../components/PasswordStrength'
@@ -11,7 +11,7 @@ const EyeOffIcon = () => (<svg width="19" height="19" viewBox="0 0 24 24" fill="
 // Public page reached from an emailed invite link. Confirms the invite, then lets
 // the invitee set their name + password and join the org.
 export default function AcceptInvite() {
-  const { acceptInvite } = useAuth()
+  const { user, loading: authLoading, acceptInvite } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const token = params.get('token') || ''
@@ -41,9 +41,14 @@ export default function AcceptInvite() {
     setBusy(true)
     try {
       await acceptInvite({ token, name: name.trim(), password })
-      navigate('/', { replace: true })
+      if (!user) navigate('/', { replace: true })   // signed in, acceptInvite reloads instead
     } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
   }
+
+  // Signed in already, a link with nothing left to accept (an old invite mail
+  // people keep as their way into the app, or their own) just opens the app.
+  if (user && !loading && (!info || info.email.toLowerCase() === user.email.toLowerCase())) return <Navigate to="/" replace />
+  const waiting = loading || authLoading
 
   return (
     <div className="login-wrap login-wrap--panda">
@@ -59,9 +64,9 @@ export default function AcceptInvite() {
             <img src="/logo.png" alt="VoTask" className="brand-logo-img" />
           </div>
 
-          {loading && <div style={{ display: 'grid', placeItems: 'center', padding: 24 }}><span className="spinner" /></div>}
+          {waiting && <div style={{ display: 'grid', placeItems: 'center', padding: 24 }}><span className="spinner" /></div>}
 
-          {!loading && !info && (
+          {!waiting && !info && (
             <>
               <div className="login-err">{err || 'This invitation is invalid or has expired.'}</div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>
@@ -70,8 +75,13 @@ export default function AcceptInvite() {
             </>
           )}
 
-          {!loading && info && (
+          {!waiting && info && (
             <>
+              {user && (
+                <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5, marginBottom: 14 }}>
+                  You are signed in here as <b>{user.email}</b>. Joining creates a separate account and switches to it; yours stays under Switch accounts.
+                </div>
+              )}
               <div className="field">
                 <label>Your name</label>
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your full name" autoComplete="name" autoFocus />
