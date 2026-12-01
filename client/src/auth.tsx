@@ -106,6 +106,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const acceptInvite = async (input: AcceptInviteInput) => {
     const d = await api.post('/invites/accept', input)
     resetPerLoginUi()
+    // Accepted in a browser signed in as someone else: an account switch, so it
+    // reloads for the reason switchTo does.
+    if (user) {
+      unregisterPush()
+      const left = getToken()
+      if (left) rememberAccount(user, left)   // a sign-in older than the switcher was never saved
+      rememberAccount(d.user, d.token)
+      setToken(d.token)
+      window.location.href = '/'
+      return
+    }
     setToken(d.token)
     setUser(d.user)
     cacheMe(d.user)

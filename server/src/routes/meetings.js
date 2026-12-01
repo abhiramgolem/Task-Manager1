@@ -201,14 +201,24 @@ function persistMeeting({ orgId, userId, title, description, meetingDate, transc
 
 // LIST
 r.get('/', (req, res) => {
+  // Named columns, never m.*: that sent every meeting's whole transcript to draw
+  // a list of cards, megabytes that grew with each meeting and held the one
+  // server thread while they were turned into JSON. Of the summary the cards
+  // show only the opening paragraph; DETAIL has the rest.
   const rows = db.prepare(`
-    SELECT m.*,
+    SELECT m.id, m.title, m.meeting_date, m.uploaded_by, m.source_type, m.detected_languages,
+      m.status, m.engine, m.created_at, m.conversation_id, m.call_id, m.call_kind,
+      CASE WHEN json_valid(m.summary_json) THEN json_extract(m.summary_json, '$.executive_summary') END AS executive_summary,
       (SELECT COUNT(*) FROM tasks t WHERE t.meeting_id=m.id) AS task_count,
       (SELECT COUNT(*) FROM suggested_tasks s WHERE s.meeting_id=m.id AND s.status='pending') AS pending_count
     FROM meetings m WHERE m.org_id=? AND m.status<>'recording'
     ORDER BY m.meeting_date DESC, m.created_at DESC
   `).all(req.user.org_id)
-  res.json(rows.map((m) => ({ ...m, detected_languages: JSON.parse(m.detected_languages || '[]'), summary: readSummary(m.summary_json) })))
+  res.json(rows.map(({ executive_summary: text, ...m }) => ({
+    ...m,
+    detected_languages: JSON.parse(m.detected_languages || '[]'),
+    summary: typeof text === 'string' ? { executive_summary: restateRuleSummary(text) } : {},
+  })))
 })
 
 // ---------------------------------------------------------------------------
@@ -406,9 +416,8 @@ function stretchesForFinish(draftId, user) {
 }
 
 // Meetings whose AI suggestions nobody has finished reviewing. Its own endpoint
-// rather than a filter over LIST because that one selects `m.*`, which drags the
-// entire raw transcript along — far too much to ship to a dashboard card that
-// wants a title and a count. Declared before '/:id' or that route swallows it.
+// rather than a filter over LIST because a dashboard card wants only a title and
+// a count, not every meeting's card. Declared before '/:id' or that route swallows it.
 r.get('/pending-review', (req, res) => {
   const rows = db.prepare(`
     SELECT m.id, m.title, m.meeting_date, m.created_at, COUNT(s.id) AS pending_count
