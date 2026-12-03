@@ -56,6 +56,34 @@ export function signHrmsLoginToken(email, nonce) {
   return `${body}.${sig}`
 }
 
+// The other direction: the HRMS asks this server for the month's leaderboard
+// points (routes/hrmsScores.js), for HR's payroll report. It signs the same
+// token format with the shared secret and its own audience, "scores", which
+// this server never signs, so a token made here can never be replayed to it.
+// Returns the payload (with the month asked for) or null. Constant-time
+// signature check; a token lives at most 2 minutes.
+const SCORES_MAX_LIFETIME_SECONDS = 120
+const CLOCK_SKEW_SECONDS = 60
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+
+export function verifyHrmsScoresToken(token, nowMs = Date.now()) {
+  const secret = process.env.VOTASK_HRMS_SECRET
+  if (!secret || typeof token !== 'string' || token.length > 2048) return null
+  const parts = token.split('.')
+  if (parts.length !== 2) return null
+  const [body, sig] = parts
+  const given = Buffer.from(sig, 'base64url')
+  const expected = crypto.createHmac('sha256', secret).update(body).digest()
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null
+  let p
+  try { p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) } catch { return null }
+  const now = Math.floor(nowMs / 1000)
+  if (!p || p.v !== 1 || p.aud !== 'scores' || typeof p.iat !== 'number' || typeof p.exp !== 'number') return null
+  if (p.iat > now + CLOCK_SKEW_SECONDS || p.exp <= now || p.exp - p.iat > SCORES_MAX_LIFETIME_SECONDS) return null
+  if (typeof p.month !== 'string' || !MONTH_RE.test(p.month)) return null
+  return p
+}
+
 // The board, cached for a minute: every open VoTask tab polls it, and the HRMS
 // should see one request a minute from us, not one per tab. On any failure the
 // last good copy is served (or an empty board) — an HRMS outage must never
@@ -87,7 +115,13 @@ export async function fetchBoard() {
         }
         const people = data.people
           .filter((p) => p && typeof p.email === 'string' && (p.state === 'IN' || p.state === 'PENDING'))
-          .map((p) => ({ email: p.email.trim().toLowerCase(), state: p.state, since: typeof p.since === 'string' ? p.since : null }))
+          .map((p) => ({
+            email: p.email.trim().toLowerCase(),
+            state: p.state,
+            since: typeof p.since === 'string' ? p.since : null,
+            // The day's first check-in (HRMS from 2026-12-03); older HRMS builds send only `since`.
+            firstSince: typeof p.firstSince === 'string' ? p.firstSince : null,
+          }))
         cache = { people, at: Date.now() }
         return people
       } catch (e) {

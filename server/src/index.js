@@ -34,6 +34,7 @@ import departmentRoutes from './routes/departments.js'
 import mcpRoutes from './routes/mcp.js'
 import uploadRoutes from './routes/uploads.js'
 import attendanceRoutes from './routes/attendance.js'
+import hrmsScoreRoutes from './routes/hrmsScores.js'
 import { startScheduler } from './scheduler.js'
 import { markStarted, markStopped } from './opsAlerts.js'
 import { backfillChatTaskFiles } from './taskFromMessage.js'
@@ -161,6 +162,7 @@ app.use('/api/keys', apiKeyRoutes)
 app.use('/api/departments', departmentRoutes)
 app.use('/api/uploads', uploadRoutes)
 app.use('/api/attendance', attendanceRoutes) // HRMS check-in tokens + who-is-in board
+app.use('/api/hrms', hrmsScoreRoutes) // leaderboard points for the HRMS payroll report (server to server, signed token)
 // Outside /api on purpose: MCP carries its own credential in the path and speaks
 // JSON-RPC, not REST, so none of the /api middleware applies to it.
 app.use('/mcp', mcpRoutes)

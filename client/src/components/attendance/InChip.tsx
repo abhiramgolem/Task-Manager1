@@ -8,7 +8,9 @@ export default function InChip({ userId }: { userId?: string | null }) {
   const board = useAttendanceBoard()
   const e = userId ? board[userId] : undefined
   if (!e) return null
-  const since = e.since ? new Date(e.since) : null
+  // The day's first check-in, not a later "back in" after a break.
+  const first = e.firstSince || e.since
+  const since = first ? new Date(first) : null
   const at = since && !isNaN(since.getTime()) ? ` since ${since.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''
   const label = e.state === 'PENDING' ? `Checked in off-site${at}, waiting for HR` : `Checked in${at}`
   return (

@@ -55,7 +55,7 @@ function boardFor(orgId, people) {
   const out = {}
   for (const p of people) {
     const uid = idOf.get(p.email)
-    if (uid) out[uid] = { state: p.state, since: p.since }
+    if (uid) out[uid] = { state: p.state, since: p.since, firstSince: p.firstSince ?? null }
   }
   return out
 }
