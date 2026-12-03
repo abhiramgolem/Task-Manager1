@@ -69,7 +69,11 @@ export default function AttendanceSheet({ today, hrmsUrl, elapsed, needsVerifica
   // none on a weekly off or holiday, which the HRMS refuses (A120). Check-out stays:
   // an overnight session from a working day can still end after midnight.
   const offDay = t?.offDay || null
-  const canCheckIn = !!t && !offDay && t.firstCheckInAvailable && (stale || (!checkedIn && !checkoutPending && !t.waitingForHr))
+  // An approved work-from-home day needs no check-in (HRMS A143).
+  const wfh = !!t?.workFromHome
+  const canCheckIn = !!t && !offDay && !wfh && t.firstCheckInAvailable && (stale || (!checkedIn && !checkoutPending && !t.waitingForHr))
+  // The day's first check-in; "back in" shows the current session when it is a later one.
+  const firstIn = t?.firstCheckInAt || t?.openSince || null
   const canCheckOut = !!t && (checkedIn || (stale && t.canCheckOut))
   const doneForToday = !!t && t.checkedOutToday && !t.missingCheckOutToday && !t.firstCheckInAvailable && !t.waitingForHr && !checkedIn && !checkoutPending && !stale
   const missingToday = !!t && t.missingCheckOutToday && !t.waitingForHr && !checkedIn && !checkoutPending
@@ -189,8 +193,12 @@ export default function AttendanceSheet({ today, hrmsUrl, elapsed, needsVerifica
                 <div className="att-status-label" data-testid="attendance-status">{t.state === 'NOT_CHECKED_IN' && t.checkedOutToday ? (t.firstCheckInAvailable ? 'Checked out' : 'Checked out for today') : STATE_LABEL[t.state]}</div>
                 {checkedIn && t.openSince && (
                   // "today" once earlier sessions are in the clock, so it isn't read as time since this check-in.
-                  <div className="att-status-sub">Since {t.openSince.slice(11)}{elapsed !== null && <> · <strong className="att-clock">{hm(elapsed)}</strong>{t.workedSeconds > 0 && t.openSessionDate === t.today && ' today'}</>}</div>
+                  <div className="att-status-sub">
+                    {firstIn && firstIn !== t.openSince ? <>First in {firstIn.slice(11)} · back in {t.openSince.slice(11)}</> : <>Since {t.openSince.slice(11)}</>}
+                    {elapsed !== null && <> · <strong className="att-clock">{hm(elapsed)}</strong>{t.workedSeconds > 0 && t.openSessionDate === t.today && ' today'}</>}
+                  </div>
                 )}
+                {!checkedIn && !stale && t.checkedOutToday && t.firstCheckInAt && <div className="att-status-sub">First in {t.firstCheckInAt.slice(11)}</div>}
                 {checkedIn && t.checkInPending && <div className="att-status-sub warn">Off-site check-in, waiting for HR approval</div>}
                 {!checkedIn && t.workedSeconds > 0 && <div className="att-status-sub">Recorded today: {duration(t.workedSeconds)}</div>}
               </div>
@@ -212,6 +220,11 @@ export default function AttendanceSheet({ today, hrmsUrl, elapsed, needsVerifica
               {locating ? 'Checking your location… If asked, allow location access for VoTask.' : ''}
             </p>
 
+            {wfh && !offDay && !checkedIn && (
+              <div className="att-banner info" data-testid="attendance-wfh">
+                You are working from home today (approved), so no check-in is needed. It counts as half a day.
+              </div>
+            )}
             {offDay && !checkedIn && (
               <div className="att-banner info" data-testid="attendance-off-day">
                 Today is {offDay.kind === 'HOLIDAY' ? `a holiday${offDay.name ? ` (${offDay.name})` : ''}` : 'a weekly off'}, so check-in is closed. Worked today?{' '}

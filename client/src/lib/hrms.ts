@@ -44,6 +44,12 @@ export interface TodayAttendance {
   // check-in and work that day is claimed as comp-off. `name` is the holiday's
   // name, null for a weekly off. Older HRMS builds don't send it: treat as null.
   offDay?: { kind: 'WEEKLY_OFF' | 'HOLIDAY'; name: string | null } | null
+  // The day's first check-in ("yyyy-mm-dd HH:mm"), earlier than openSince after a
+  // check-out and a new check-in. Older HRMS builds don't send it: use openSince.
+  firstCheckInAt?: string | null
+  // Today is an approved work-from-home day (HRMS A143): no check-in needed, and
+  // the HRMS refuses one. Older HRMS builds don't send it: treat as false.
+  workFromHome?: boolean
 }
 
 export interface PunchBlocked {

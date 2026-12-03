@@ -8,7 +8,9 @@ import { useSyncExternalStore } from 'react'
 import { api, getToken } from '../api'
 import { getSession } from './hrms'
 
-export interface BoardEntry { state: 'IN' | 'PENDING'; since: string | null }
+// since: the open session's check-in; firstSince: the day's first check-in (null
+// from older servers).
+export interface BoardEntry { state: 'IN' | 'PENDING'; since: string | null; firstSince?: string | null }
 export type Board = Record<string, BoardEntry>
 
 const POLL_MS = 60_000
