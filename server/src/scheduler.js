@@ -9,6 +9,7 @@ import { diskStatus } from './fileStore.js'
 import { sendDailyDigests } from './digest.js'
 import { runChatDue } from './routes/chat.js'
 import { runUpdateReminders } from './routes/dailyUpdates.js'
+import { runStatusJobs } from './routes/workStatus.js'
 import { purgeDeletedTask } from './routes/tasks.js'
 import {
   sendDailyTaskMail, sendCriticalDigest, sendNewCriticalAlerts, sendDeadlineWarnings,
@@ -93,6 +94,9 @@ async function tick() {
   // Daily update cards whose owner's reminder time has come and who has not
   // posted today (routes/dailyUpdates.js). One indexed read when nothing is due.
   try { runUpdateReminders() } catch (e) { console.error('[scheduler] update reminders failed:', e.message) }
+  // Daily Green / Yellow / Red (routes/workStatus.js): the 10:30 reminder to whoever
+  // has not picked and the 12:30 summary to the group's managers, once a day each.
+  try { runStatusJobs() } catch (e) { console.error('[scheduler] work status failed:', e.message) }
   // In-app deadline reminders for every task (dueReminders.js): the evening
   // before, and an hour before the end of the due day.
   try { runDueReminders(now) } catch (e) { console.error('[scheduler] due reminders failed:', e.message) }

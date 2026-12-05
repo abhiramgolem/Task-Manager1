@@ -60,6 +60,7 @@ function targetOf(d = {}) {
     const q = new URLSearchParams({ c: d.conversationId })
     if (d.messageId) q.set('msg', d.messageId)
     if (d.type === 'update_reminder') q.set('update', '1')
+    if (d.type === 'status_reminder' || d.type === 'status_summary') q.set('status', '1')
     return `/chats?${q}`
   }
   if (String(d.type || '').startsWith('chat_')) return '/chats'
