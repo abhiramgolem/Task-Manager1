@@ -3,9 +3,13 @@
 // falls back to Claude / OpenAI / rules if it is missing or errors.
 //
 // OpenRouter exposes an OpenAI-compatible /chat/completions API, so any model on
-// the platform works by swapping OPENROUTER_MODEL. Default: google/gemini-2.5-pro
-// (1M-token context + strong Telugu/Hindi/English understanding) — ideal for the
-// long (2h+) code-mixed meetings this app handles.
+// the platform works by swapping OPENROUTER_MEETING_MODEL. Default:
+// google/gemini-4-carbon (1M-token context + strong Telugu/Hindi/English
+// understanding) — ideal for the long (2h+) code-mixed meetings this app handles.
+// It replaced google/gemini-2.5-pro, which OpenRouter retired (404 "no provider
+// serves this model anymore") around 2026-12-01; until 2026-12-05 every meeting
+// silently fell through to the next engine. A model id is not forever: when one
+// is retired, every call here fails first and only then falls back.
 //
 // LONG-MEETING STRATEGY ("good memory"):
 //   - Short transcripts are analyzed in ONE pass (best global coherence).
@@ -141,7 +145,7 @@ export async function callOpenRouter(systemPrompt, userMsg, { timeoutMs } = {}) 
   // hardest job in the app, run rarely, where quality is everything. It gets its
   // own var and a frontier default so a latency tweak can never quietly downgrade
   // every meeting analysis again.
-  const model = process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-2.5-pro'
+  const model = process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-4-carbon'
 
   const res = await fetch(apiUrl(), {
     method: 'POST',

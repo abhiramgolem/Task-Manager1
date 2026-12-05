@@ -47,7 +47,7 @@ export function parseJson(text) {
 }
 
 export async function callOpenRouter(system, userMsg, onUsage) {
-  const model = process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash'
+  const model = process.env.OPENROUTER_MODEL || 'google/gemini-3.5-flash-lite'
   const res = await fetch(OPENROUTER_URL, {
     method: 'POST',
     signal: withTimeout(),
