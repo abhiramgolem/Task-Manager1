@@ -2,8 +2,8 @@
 // Yellow (worth a watch) or Red (needs attention), the way some Japanese
 // companies run their morning check, so a manager sees at a glance who needs
 // help. The owner decided (Dec 2026): the whole group sees everyone's colour,
-// colour only (no note), a reminder at 10:30 and one summary push to the
-// managers at 12:30, Monday to Saturday.
+// colour only (no note), a reminder at 10:30 and one summary push at 12:30,
+// Monday to Saturday, to Uday and Rajesh (SUMMARY_READERS below).
 //
 // Not chat messages: a dozen coloured posts every morning would bury the
 // group's real conversation, so it is one row per person per day, shown in a
@@ -44,24 +44,49 @@ const squash = (s) => String(s || '').toLowerCase().replace(/\s+/g, '')
 const weekday = (day) => new Date(`${day}T00:00:00Z`).getUTCDay()
 const isManager = (role) => role === 'manager' || role === 'admin'
 
+// Who gets the 12:30 counts. The owner named them (Dec 2026): Uday Nadiwade and
+// Rajesh Saraf, the directors, see each day's green / yellow / red whether or
+// not they are in the group and whatever their role in VoTask. Found by name in
+// the group's org, the way seedUpdateCards.js finds people: each list of pieces
+// the squashed name must hold is tried in order, and the first that matches
+// exactly one person is used. Nobody found (not signed up yet, a name spelt
+// differently) is logged at summary time and skipped; if neither is found the
+// managers in the group get it instead, so the summary always reaches someone.
+const SUMMARY_READERS = [
+  { key: 'uday', who: [['uday', 'nadiwade'], ['uday']] },
+  { key: 'rajesh', who: [['rajesh', 'saraf'], ['rajesh']] },
+]
+function summaryReaders(orgId) {
+  const users = db.prepare('SELECT id, name FROM users WHERE org_id=?').all(orgId)
+  return SUMMARY_READERS.map((x) => {
+    for (const pieces of x.who) {
+      const found = users.filter((u) => pieces.every((p) => squash(u.name).includes(p)))
+      if (found.length === 1) return { key: x.key, user: found[0] }
+    }
+    return { key: x.key, user: null }
+  })
+}
+
 // The chat, if it exists in the viewer's org and they are in it.
 function statusConv(user, convId) {
   if (!member(convId, user.id)) return null
   return db.prepare('SELECT id, org_id, name, status_check FROM chat_conversations WHERE id=? AND org_id=?').get(convId, user.org_id) || null
 }
 
-// Everyone in the group, with today's colour. Managers and admins are listed
-// (they may pick a colour too) but flagged, since only employees are expected
-// to check in: they are who the reminder goes to and who "not yet" counts.
-function todayBoard(convId, day) {
+// Everyone in the group, with today's colour. Managers, admins and the summary's
+// readers are listed (they may pick a colour too) but flagged, since only
+// employees are expected to check in: they are who the reminder goes to and who
+// "not yet" counts.
+function todayBoard(conv, day) {
+  const readers = new Set(summaryReaders(conv.org_id).filter((x) => x.user).map((x) => x.user.id))
   return db.prepare(`
     SELECT u.id AS user_id, u.name, u.avatar_color, u.avatar_file, u.role AS org_role, s.color, s.updated_at AS at
     FROM chat_participants cp
     JOIN users u ON u.id = cp.user_id
     LEFT JOIN work_status s ON s.conversation_id = cp.conversation_id AND s.user_id = cp.user_id AND s.day = ?
     WHERE cp.conversation_id = ?
-    ORDER BY u.name`).all(day, convId)
-    .map((p) => ({ ...p, color: p.color || null, at: p.color ? p.at : null, expected: !isManager(p.org_role) }))
+    ORDER BY u.name`).all(day, conv.id)
+    .map((p) => ({ ...p, color: p.color || null, at: p.color ? p.at : null, expected: !isManager(p.org_role) && !readers.has(p.user_id) }))
 }
 
 r.get('/conversations/:id/status/today', authRequired, (req, res) => {
@@ -69,7 +94,7 @@ r.get('/conversations/:id/status/today', authRequired, (req, res) => {
   if (!conv) return res.status(404).json({ error: 'Conversation not found' })
   if (!conv.status_check) return res.json({ enabled: false })
   const day = zonedNow().date
-  res.json({ enabled: true, day, people: todayBoard(conv.id, day) })
+  res.json({ enabled: true, day, people: todayBoard(conv, day) })
 })
 
 r.put('/conversations/:id/status/today', authRequired, (req, res) => {
@@ -109,7 +134,7 @@ r.get('/conversations/:id/status/history', authRequired, (req, res) => {
   }
   // Current members first, in name order; someone who has left the group
   // since still shows for the days they picked.
-  const people = todayBoard(conv.id, to).map((p) => ({
+  const people = todayBoard(conv, to).map((p) => ({
     user_id: p.user_id, name: p.name, avatar_color: p.avatar_color, avatar_file: p.avatar_file,
     expected: p.expected, colors: byUser.get(p.user_id) || {},
   }))
@@ -159,7 +184,7 @@ export function runStatusJobs(at = new Date()) {
     const remindKey = `work_status_remind:${conv.id}:${z.date}`
     if (remind && !done(remindKey)) {
       mark(remindKey)
-      for (const p of todayBoard(conv.id, z.date)) {
+      for (const p of todayBoard(conv, z.date)) {
         if (!p.expected || p.color) continue
         notify(conv.org_id, p.user_id, 'status_reminder', `How is your work today? Tap Green, Yellow or Red in ${where}.`, null,
           { conversationId: conv.id }, { tag: `work_status_${conv.id}` })
@@ -168,15 +193,22 @@ export function runStatusJobs(at = new Date()) {
     const summaryKey = `work_status_summary:${conv.id}:${z.date}`
     if (summary && !done(summaryKey)) {
       mark(summaryKey)
-      const board = todayBoard(conv.id, z.date)
+      const board = todayBoard(conv, z.date)
       const count = (c) => board.filter((p) => p.color === c).length
       const notYet = board.filter((p) => p.expected && !p.color).length
       const text = `${where} today: ${count('green')} green, ${count('yellow')} yellow, ${count('red')} red, ${notYet} not yet`
-      // Managers in the group only: the push opens the chat, which someone
-      // outside it cannot see.
-      for (const p of board) {
-        if (!isManager(p.org_role)) continue
-        notify(conv.org_id, p.user_id, 'status_summary', text, null, { conversationId: conv.id }, { tag: `work_status_summary_${conv.id}` })
+      const readers = summaryReaders(conv.org_id)
+      for (const x of readers) if (!x.user) console.log(`  [work-status] summary for "${where}": no single person named like "${x.key}", skipped`)
+      let to = readers.filter((x) => x.user).map((x) => x.user.id)
+      if (!to.length) to = board.filter((p) => isManager(p.org_role)).map((p) => p.user_id)
+      // The push opens the chat's colours for someone in the group; a reader
+      // outside it gets the counts alone, since the chat would not open for them.
+      const inGroup = new Set(board.map((p) => p.user_id))
+      const names = [...new Set(to)].map((uid) => db.prepare('SELECT name FROM users WHERE id=?').get(uid)?.name || uid)
+      console.log(`  [work-status] summary for "${where}" to ${names.join(', ') || 'nobody'}: ${text}`)
+      for (const uid of new Set(to)) {
+        notify(conv.org_id, uid, 'status_summary', text, null, inGroup.has(uid) ? { conversationId: conv.id } : null,
+          { tag: `work_status_summary_${conv.id}` })
       }
     }
   }
