@@ -25,6 +25,9 @@ const TOKEN_PRICES = {
     '*': { in: 0.5, out: 1.5 },
   },
   openrouter: {
+    'gemini-3.5-flash-lite': { in: 0.3, out: 2.5 },
+    'gemini-4-hydrogen': { in: 1.5, out: 7.5 },
+    'gemini-4-carbon': { in: 4, out: 20 },
     'gemini-2.5-flash': { in: 0.3, out: 2.5 },
     'gemini': { in: 0.3, out: 2.5 },
     '*': { in: 0.5, out: 1.5 },

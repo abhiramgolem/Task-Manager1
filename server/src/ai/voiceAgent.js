@@ -30,8 +30,11 @@ const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 25000
 
 // Fast model default follows the generic OPENROUTER_MODEL (tuned for latency);
 // the smart tier is where multi-step/ambiguous requests land after `escalate`.
-const fastModel = () => process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash'
-const smartModel = () => process.env.VOICE_MODEL_SMART || 'google/gemini-2.5-pro'
+// Smart is Gemini 4 Hydrogen rather than the meetings' Carbon: a spoken reply
+// has a 25 s budget (TIMEOUT_MS) across several rounds, and Hydrogen is the
+// faster of the two. (Both replaced the 2.5 models OpenRouter retired.)
+const fastModel = () => process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-3.5-flash-lite'
+const smartModel = () => process.env.VOICE_MODEL_SMART || 'google/gemini-4-hydrogen'
 
 // The prompt snapshot shrinks from 40 tasks to a hot list — search covers the
 // rest. Big enough that "mark it done" right after creating a task needs no

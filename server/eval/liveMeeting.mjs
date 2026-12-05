@@ -161,7 +161,7 @@ try {
       ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', VOYAGE_API_KEY: '',
     })
   }
-  console.log(`Model: ${REAL ? `OpenRouter (${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-2.5-pro'})` : `stand-in, ${SPEED}× faster than a frontier model would be`}`)
+  console.log(`Model: ${REAL ? `OpenRouter (${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-4-carbon'})` : `stand-in, ${SPEED}× faster than a frontier model would be`}`)
   console.log(`Server: throwaway database in ${tmp}`)
   child = spawn(process.execPath, ['src/index.js'], { cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
   let serverLog = ''
