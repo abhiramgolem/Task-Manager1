@@ -18,6 +18,7 @@ import { sendCallPush } from '../push.js'
 import { clearEverywhere } from '../notifClear.js'
 import { MB, bigFileUpload, streamingStorage, sendStoredFile } from '../fileStore.js'
 import { archivedEntry, sendArchived, aliasArchived, forgetArchived, readArchived } from '../archive.js'
+import { avatarFromUpload, previewable, previewPath, makePreview, LONG_CACHE } from '../images.js'
 import { localDay } from '../clock.js'
 
 // Internal team chat (WhatsApp-style): 1:1 + group conversations, file attachments,
@@ -610,23 +611,93 @@ function chatMeetingTitle(conv, label, others, meId) {
 // ---------- file download (token in header OR ?token= so <img>/<a> work) ----------
 // sendStoredFile (fileStore.js) answers Range requests so videos seek, and
 // sandboxes HTML/SVG so an attachment can never run script with the viewer's
-// session. Cached privately and only for an hour: the URL carries the token.
-r.get('/file/:messageId', (req, res) => {
+// session. A message's file never changes, so it is cached for 30 days — still
+// only privately, since the URL carries the token (which lives 30 days, so the
+// URL stays the same for a login). It was an hour, and every reopen of a chat
+// after that downloaded each photo again.
+const FILE_MAX_AGE = 30 * 24 * 3600
+
+// The message behind a file URL, if this request may see it; otherwise the
+// error has been sent and this returns null.
+function fileMessage(req, res) {
   const user = (req.headers.authorization || '').startsWith('Bearer ')
     ? verifyToken(req.headers.authorization.slice(7))
     : verifyToken(req.query.token)
-  if (!user) return res.status(401).json({ error: 'Authentication required' })
+  if (!user) { res.status(401).json({ error: 'Authentication required' }); return null }
   const m = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(req.params.messageId)
-  if (!m || !m.file_stored || m.deleted_for_all) return res.status(404).json({ error: 'File not found' })
-  if (!member(m.conversation_id, user.id)) return res.status(403).json({ error: 'Forbidden' })
+  if (!m || !m.file_stored || m.deleted_for_all) { res.status(404).json({ error: 'File not found' }); return null }
+  if (!member(m.conversation_id, user.id)) { res.status(403).json({ error: 'Forbidden' }); return null }
+  return m
+}
+
+function sendChatFile(req, res, m) {
   const abs = path.join(UPLOAD_DIR, m.file_stored)
   if (!fs.existsSync(abs)) {
     // Over a week old: moved to the archive bucket, served from there.
     const a = archivedEntry('chat_uploads/' + m.file_stored)
-    if (a) return sendArchived(req, res, a, { name: m.file_name, type: m.file_type, maxAge: 3600 })
+    if (a) return sendArchived(req, res, a, { name: m.file_name, type: m.file_type, maxAge: FILE_MAX_AGE })
     return res.status(404).json({ error: 'File missing' })
   }
-  sendStoredFile(req, res, abs, { name: m.file_name, type: m.file_type, maxAge: 3600 })
+  sendStoredFile(req, res, abs, { name: m.file_name, type: m.file_type, maxAge: FILE_MAX_AGE })
+}
+
+r.get('/file/:messageId', (req, res) => {
+  const m = fileMessage(req, res)
+  if (m) sendChatFile(req, res, m)
+})
+
+// A photo as the thread shows it: at most 720 px, as WebP (~50 KB rather than
+// the 200-500 KB original). Bubbles, albums, the media grid and reply quotes use
+// this; the photo viewer and downloads still get the original from /file/:id.
+// Made on first request (images.js) and kept on the disk beside the files; an
+// archived original is read back once for it. Anything that is not a still
+// image, is already small, or cannot be read is answered with the original, so
+// this URL always shows the photo.
+const PREVIEW_ABOVE = 80 * 1024
+const previewing = new Map()
+// An archived original is read into memory to be resized, and a media grid can
+// ask for dozens at once on an instance that already peaks near 80% of 512 MB:
+// at most two such reads at a time, and none over 15 MB (that photo is served
+// as it is).
+let archiveReads = 0
+const archiveWaiting = []
+async function readForPreview(a) {
+  // A finished read hands its slot straight to the next waiter.
+  if (archiveReads >= 2) await new Promise((r) => archiveWaiting.push(r))
+  else archiveReads++
+  try { return await readArchived(a, 15 * MB) } finally { const next = archiveWaiting.shift(); if (next) next(); else archiveReads-- }
+}
+// Files sharp could not read, so a broken or HEIC photo is not tried again on
+// every view (until a restart).
+const unpreviewable = new Set()
+r.get('/file/:messageId/small', async (req, res) => {
+  const m = fileMessage(req, res)
+  if (!m) return
+  if (!previewable(m.file_type) || (m.file_size && m.file_size <= PREVIEW_ABOVE) || unpreviewable.has(m.file_stored)) return sendChatFile(req, res, m)
+  const out = previewPath(m.file_stored)
+  if (!fs.existsSync(out)) {
+    // Two viewers opening the same photo at once wait on one resize.
+    let job = previewing.get(out)
+    if (!job) {
+      job = (async () => {
+        const abs = path.join(UPLOAD_DIR, m.file_stored)
+        if (fs.existsSync(abs)) return makePreview(abs, out)
+        const a = archivedEntry('chat_uploads/' + m.file_stored)
+        if (!a) return null
+        // Too big is remembered (null); a storage hiccup is not the photo's
+        // fault, so it is tried again next time (undefined).
+        const buf = await readForPreview(a).catch((e) => (e.code === 'TOO_LARGE' ? null : undefined))
+        return buf ? makePreview(buf, out) : buf
+      })().then((made) => { if (made === null) unpreviewable.add(m.file_stored) })
+        .finally(() => previewing.delete(out))
+      previewing.set(out, job)
+    }
+    await job
+  }
+  if (!fs.existsSync(out)) return sendChatFile(req, res, m)
+  res.sendFile(out, { cacheControl: false, headers: { 'Cache-Control': LONG_CACHE, 'X-Content-Type-Options': 'nosniff' } }, (err) => {
+    if (err && !res.headersSent) sendChatFile(req, res, m)
+  })
 })
 
 // A PDF's first page, as a small JPEG: what the message shows instead of
@@ -642,7 +713,7 @@ r.get('/file/:messageId/thumb', (req, res) => {
   const abs = path.join(UPLOAD_DIR, m.file_thumb)
   if (!fs.existsSync(abs)) return res.status(404).json({ error: 'No preview' })
   res.type('image/jpeg')
-  res.setHeader('Cache-Control', 'private, max-age=86400')
+  res.setHeader('Cache-Control', LONG_CACHE) // a message's preview never changes
   res.setHeader('X-Content-Type-Options', 'nosniff')
   fs.createReadStream(abs).pipe(res)
 })
@@ -668,9 +739,11 @@ function saveThumb(mid, file, body) {
   }
 }
 
-// Removes a message's PDF preview from disk (the row is cleared by the caller).
+// Removes a message's PDF preview and its small photo copy (/file/:id/small)
+// from disk (the row is cleared by the caller).
 function dropThumb(m) {
   if (m?.file_thumb) try { fs.unlinkSync(path.join(UPLOAD_DIR, m.file_thumb)) } catch {}
+  if (m?.file_stored) try { fs.unlinkSync(previewPath(m.file_stored)) } catch {}
 }
 
 // Group photo (token via header or ?token= for <img>).
@@ -683,9 +756,12 @@ r.get('/conversations/:id/avatar', (req, res) => {
   if (!member(req.params.id, user.id)) return res.status(403).json({ error: 'Forbidden' })
   const abs = path.join(UPLOAD_DIR, conv.avatar_file)
   if (!fs.existsSync(abs)) return res.status(404).json({ error: 'Missing' })
-  const ext = path.extname(conv.avatar_file); if (ext) res.type(ext)
-  res.setHeader('Cache-Control', 'private, max-age=300')
-  fs.createReadStream(abs).pipe(res)
+  // Same rule as a profile photo (routes/users.js): kept for 30 days when the URL
+  // names this very file (?v=), briefly otherwise, and an ETag either way.
+  const cache = req.query.v === conv.avatar_file ? LONG_CACHE : 'private, max-age=300'
+  res.sendFile(abs, { cacheControl: false, headers: { 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } }, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'Missing' })
+  })
 })
 
 // Decline from a phone's ringing screen, which holds no session — only the
@@ -943,7 +1019,7 @@ r.post('/conversations/:id/remove', (req, res) => {
 })
 
 // Set a group photo (admin only, images only).
-r.post('/conversations/:id/avatar', smallUpload.single('file'), (req, res) => {
+r.post('/conversations/:id/avatar', smallUpload.single('file'), async (req, res) => {
   const cleanup = () => { if (req.file) try { fs.unlinkSync(path.join(UPLOAD_DIR, req.file.filename)) } catch {} }
   const m = member(req.params.id, req.user.id)
   if (!m) { cleanup(); return res.status(404).json({ error: 'Not found' }) }
@@ -952,7 +1028,9 @@ r.post('/conversations/:id/avatar', smallUpload.single('file'), (req, res) => {
   const conv = db.prepare('SELECT * FROM chat_conversations WHERE id=?').get(req.params.id)
   if (conv.type !== 'group') { cleanup(); return res.status(400).json({ error: 'Only groups have a photo' }) }
   const old = conv.avatar_file
-  db.prepare('UPDATE chat_conversations SET avatar_file=? WHERE id=?').run(req.file.filename, conv.id)
+  // Stored as a ~15 KB WebP (images.js); the upload as sent only if it can't be read.
+  const name = (await avatarFromUpload(path.join(UPLOAD_DIR, req.file.filename))) || req.file.filename
+  db.prepare('UPDATE chat_conversations SET avatar_file=? WHERE id=?').run(name, conv.id)
   if (old) try { fs.unlinkSync(path.join(UPLOAD_DIR, old)) } catch {}
   postSystem(conv, req.user.id, { action: 'photo' })
   pushToConversation(conv.id, { type: 'conversation', action: 'updated', conversationId: conv.id })

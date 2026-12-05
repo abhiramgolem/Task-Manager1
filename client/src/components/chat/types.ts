@@ -78,6 +78,9 @@ export type Workload = Record<string, { open: number; overdue: number }>
 // page is served from the phone itself and a bare /api path goes nowhere.
 export const fileUrl = (m: { id: string }, download = false) => `${API_BASE}/api/chat/file/${m.id}?token=${getToken()}${download ? '&download=1' : ''}`
 export const thumbUrl = (m: { id: string }) => `${API_BASE}/api/chat/file/${m.id}/thumb?token=${getToken()}`
+// A photo as the thread shows it: at most 720 px, ~50 KB instead of the original.
+// For bubbles, albums and reply quotes; the viewer and downloads use fileUrl.
+export const smallUrl = (m: { id: string }) => `${API_BASE}/api/chat/file/${m.id}/small?token=${getToken()}`
 export const isImage = (f?: ChatFile | null) => !!f && (f.type || '').startsWith('image/')
 // The MIME decides; only a missing or generic type falls back to the name,
 // where a .webm is a recording if the app named it one (voice-note…,

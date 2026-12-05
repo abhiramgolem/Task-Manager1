@@ -66,6 +66,8 @@ const taskFiles = bigFileUpload({
 // Enforces that the viewer is in the SAME org as the task the file belongs to.
 // sendStoredFile answers Range requests (a 500 MB video seeks instead of
 // downloading whole) and sandboxes HTML/SVG, which any-file-type now lets in.
+// An attachment's file never changes, so it is kept 30 days (privately: the URL
+// carries the token); it was 5 minutes, and each reopen downloaded it again.
 r.get('/attachments/:attId/file', (req, res) => {
   const user = (req.headers.authorization || '').startsWith('Bearer ')
     ? verifyToken(req.headers.authorization.slice(7))
@@ -80,10 +82,10 @@ r.get('/attachments/:attId/file', (req, res) => {
   if (!fs.existsSync(abs)) {
     // Attached from a chat file that had already moved to the archive bucket.
     const ar = archivedEntry('task_uploads/' + a.stored_name)
-    if (ar) return sendArchived(req, res, ar, { name: a.filename, type: a.file_type, maxAge: 300 })
+    if (ar) return sendArchived(req, res, ar, { name: a.filename, type: a.file_type, maxAge: 30 * 24 * 3600 })
     return res.status(404).json({ error: 'File missing' })
   }
-  sendStoredFile(req, res, abs, { name: a.filename, type: a.file_type, maxAge: 300 })
+  sendStoredFile(req, res, abs, { name: a.filename, type: a.file_type, maxAge: 30 * 24 * 3600 })
 })
 
 r.use(authRequired)

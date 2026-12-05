@@ -13,7 +13,7 @@ import { openPdf } from './PdfViewer'
 import { isPdf } from '../lib/pdf'
 import {
   MediaKind, MediaCounts, MediaItem, MediaFileItem, LinkItem, Me,
-  MEDIA_TABS, canReview, chatInfoApi, chatFileUrl, fileExt, fmtDay, fmtClock, periodLabel, groupRuns,
+  MEDIA_TABS, canReview, chatInfoApi, chatFileUrl, chatSmallUrl, fileExt, fmtDay, fmtClock, periodLabel, groupRuns,
 } from '../lib/chatInfo'
 
 // "Media, links and docs": the WhatsApp-style browser behind the chat info
@@ -597,7 +597,7 @@ function ImageTile({ it, label, onOpen }: { it: MediaFileItem; label: string; on
     <button type="button" className="ci-media-tile" data-mid={it.id} onClick={onOpen} aria-label={label} title={it.caption || it.name || undefined}>
       {broken
         ? <span className="ci-media-ph"><Ic name="image" size={22} /></span>
-        : <img src={chatFileUrl(it.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+        : <img src={chatSmallUrl(it.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
     </button>
   )
 }

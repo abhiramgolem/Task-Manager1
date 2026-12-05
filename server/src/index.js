@@ -36,6 +36,7 @@ import uploadRoutes from './routes/uploads.js'
 import attendanceRoutes from './routes/attendance.js'
 import hrmsScoreRoutes from './routes/hrmsScores.js'
 import { startScheduler } from './scheduler.js'
+import { shrinkStoredAvatars } from './images.js'
 import { markStarted, markStopped } from './opsAlerts.js'
 import { backfillChatTaskFiles } from './taskFromMessage.js'
 import { seedUpdateCards } from './seedUpdateCards.js'
@@ -223,6 +224,11 @@ const server = app.listen(PORT, () => {
   // Mails the operators if the last run died instead of stopping cleanly.
   markStarted()
   startScheduler()
+  // Profile and group photos uploaded before uploads were shrunk (images.js):
+  // made small once, in the background, a minute after the boot rush.
+  setTimeout(() => {
+    shrinkStoredAvatars().catch((e) => console.warn('  [images] avatar shrink stopped:', e.message))
+  }, 60_000).unref()
   console.log('')
 })
 // Node gives a whole request — body included — 5 minutes by default, and a chat

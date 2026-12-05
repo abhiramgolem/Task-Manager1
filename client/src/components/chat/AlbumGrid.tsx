@@ -1,7 +1,7 @@
 import React from 'react'
 import { Ic } from '../../ui'
 import type { Msg } from './types'
-import { fileUrl, isVideo } from './types'
+import { fileUrl, smallUrl, isVideo } from './types'
 
 // Photos and videos sent together, as WhatsApp shows them: one bubble, a 2x2
 // grid, and "+N" on the fourth tile for the rest. Every tile is still its own
@@ -48,7 +48,7 @@ export default function AlbumGrid({ items, tileProps, tileClass, onOpen, extra }
                 : video
                 // #t=0.1: at 0 many encoders give a black frame.
                 ? <video className="album-media ready" src={fileUrl(m) + '#t=0.1'} preload="metadata" muted playsInline disablePictureInPicture disableRemotePlayback tabIndex={-1} />
-                : <img className="album-media" src={fileUrl(m)} alt="" loading="lazy" draggable={false}
+                : <img className="album-media" src={smallUrl(m)} alt="" loading="lazy" draggable={false}
                     onLoad={(e) => e.currentTarget.classList.add('ready')} onError={(e) => e.currentTarget.classList.add('ready')} />}
               {video && !more && !sending && <span className="album-play" aria-hidden="true"><Ic name="play" size={18} /></span>}
               {/* Waiting its turn in the queue: a turning arc; going up: how far. */}

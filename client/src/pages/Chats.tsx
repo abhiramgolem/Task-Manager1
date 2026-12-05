@@ -26,7 +26,7 @@ import { typeInto, flashPress, pause, settle, findVaEl } from '../voice/uiContro
 import TaskDrawer from '../components/TaskDrawer'
 import { setOpenChat } from '../components/InAppChatAlert'
 import type { Member, Conversation, MentionRef, ChatFile, Msg, OrgUser, LocationRef, Poll } from '../components/chat/types'
-import { fileUrl, thumbUrl, isAudio, isEditable, editWindowOpen, isForwardable, isRecordLine, isVideo } from '../components/chat/types'
+import { fileUrl, thumbUrl, smallUrl, isAudio, isEditable, editWindowOpen, isForwardable, isRecordLine, isVideo } from '../components/chat/types'
 import ChatVideo from '../components/chat/ChatVideo'
 import {
   CopyGlyph, Ticks, PollGlyph, TrendGlyph, PinDropGlyph, ContactGlyph, CameraGlyph, GalleryGlyph, DocGlyph, TaskGlyph,
@@ -4030,7 +4030,7 @@ export default function Chats() {
                                 <span className="reply-quote-name">{m.reply.sender_id === user!.id ? 'You' : m.reply.sender_name}{m.reply.from && <span className="reply-quote-from"> · {m.reply.from}</span>}</span>
                                 <span className="reply-quote-text">{m.reply.text}</span>
                               </span>
-                              {m.reply.image && <img className="reply-quote-thumb" src={fileUrl({ id: m.reply.id })} alt="" loading="lazy" />}
+                              {m.reply.image && <img className="reply-quote-thumb" src={smallUrl({ id: m.reply.id })} alt="" loading="lazy" />}
                             </button>
                           )}
                           {m.kind === 'poll' && m.poll && (
@@ -4060,7 +4060,7 @@ export default function Chats() {
                           ) : m.file && (isImage && !local
                             ? <div className="chat-media">
                                 <button type="button" className="chat-image-btn" onClick={(e) => { e.stopPropagation(); setViewerAt(m.id) }} aria-label={`Open photo${m.body ? `: ${m.body}` : ''}`}>
-                                  <img className="chat-image" src={fileUrl(m)} alt={m.file.name} loading="lazy"
+                                  <img className="chat-image" src={smallUrl(m)} alt={m.file.name} loading="lazy"
                                     // A picture that finishes loading grows the thread; if the
                                     // reader was at the bottom, keep the newest line in view.
                                     // Until then it holds a shimmering space (.chat-image:not(.ready)).
@@ -4166,7 +4166,7 @@ export default function Chats() {
                       <span className="reply-quote-name">Replying to {replyTo.sender_id === user!.id ? 'yourself' : senderName(replyTo.sender_id) !== 'Unknown' ? senderName(replyTo.sender_id) : (replyTo.reply?.sender_name || 'them')}{fromGroup ? <span className="reply-quote-from"> · {fromGroup.name}</span> : null}</span>
                       <span className="reply-quote-text row" style={{ gap: 5 }}>{replyTo.file && !what ? <><Ic name="attach" size={12} /> {replyTo.file.name}</> : what}</span>
                     </div>
-                    {replyTo.file && (replyTo.file.type || '').startsWith('image/') && <img className="reply-quote-thumb" src={fileUrl(replyTo)} alt="" />}
+                    {replyTo.file && (replyTo.file.type || '').startsWith('image/') && <img className="reply-quote-thumb" src={smallUrl(replyTo)} alt="" />}
                     <button className="btn btn-ghost btn-sm" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>✕</button>
                   </div>
                 )
