@@ -117,8 +117,10 @@ export default function SelfieCamera({ title, onCancel, onConfirm, privacyUrl }:
       setPhase('failed')
       return
     }
+    // 720p for a sharp preview now that a phone shows it full screen; `ideal` still
+    // opens a smaller camera. The saved photo is cut and scaled in capture().
     const open = (pick: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({
-      video: { ...pick, width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     })
     try {
@@ -190,13 +192,22 @@ export default function SelfieCamera({ title, onCancel, onConfirm, privacyUrl }:
   const capture = () => {
     const video = videoRef.current
     if (!video || !video.videoWidth) return
-    const scale = Math.min(1, MAX_SIDE / Math.max(video.videoWidth, video.videoHeight))
+    // The photo keeps its 4:3 shape (640x480, or 480x640 upright) whatever shape
+    // the camera sends: a 16:9 stream is cut to its centre, where the oval is.
+    // The face then has as many pixels as before the 720p preview, and the HRMS
+    // face match sees the same kind of photo.
+    const vw = video.videoWidth
+    const vh = video.videoHeight
+    const ratio = vw >= vh ? 4 / 3 : 3 / 4
+    const sw = vw / vh > ratio ? Math.round(vh * ratio) : vw
+    const sh = vw / vh > ratio ? vh : Math.round(vw / ratio)
+    const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh))
     const canvas = document.createElement('canvas')
-    canvas.width = Math.round(video.videoWidth * scale)
-    canvas.height = Math.round(video.videoHeight * scale)
+    canvas.width = Math.round(sw * scale)
+    canvas.height = Math.round(sh * scale)
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    ctx.drawImage(video, Math.round((vw - sw) / 2), Math.round((vh - sh) / 2), sw, sh, 0, 0, canvas.width, canvas.height)
     const l = lightOf(canvas)
     setLight(l)
     if (l === 'blank') return

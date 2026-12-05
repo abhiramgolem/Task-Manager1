@@ -6234,6 +6234,16 @@ body.verify-pop-open .va-coach { display: none !important; }
   .att-overlay { place-items: end stretch; padding: 0; }
   .att-sheet { width: 100%; border-radius: var(--r-xl) var(--r-xl) 0 0; max-height: 92vh; padding: 16px 16px calc(14px + env(safe-area-inset-bottom)); }
   .att-actions .btn { flex: 1 1 auto; }
+  /* Selfie camera: the whole screen, like a phone's own camera app. The picture
+     takes every pixel the title and the buttons leave (AttendanceSheet `cam`). */
+  .att-overlay.cam { place-items: stretch; }
+  .att-sheet.cam { height: 100vh; height: 100dvh; max-height: none; border-radius: 0; overflow: hidden; gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+  .att-sheet.cam .att-sub, .att-sheet.cam .att-link { display: none; }
+  .att-sheet.cam .att-cam { flex: 1; min-height: 0; }
+  .att-sheet.cam .att-cam-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
+  /* A tall frame: the guide stays face-shaped instead of a thin, stretched oval. */
+  .att-sheet.cam .att-cam-oval { width: 66%; height: auto; aspect-ratio: 3 / 4; max-height: 70%; }
 }
 
 /* --- Check-in / Out card at the top of the sidebar (as in Cliq) ----------- */

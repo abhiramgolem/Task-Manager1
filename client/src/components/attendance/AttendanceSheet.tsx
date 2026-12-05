@@ -164,8 +164,9 @@ export default function AttendanceSheet({ today, hrmsUrl, elapsed, needsVerifica
   const tone = checkedIn && !t?.checkInPending ? 'in' : (stale || checkoutPending || t?.checkInPending || t?.waitingForHr) ? 'warn' : 'out'
 
   return (
-    <div className="att-overlay" onClick={(e) => { if (e.target === e.currentTarget && !working) onClose() }}>
-      <div className="att-sheet" role="dialog" aria-modal="true" aria-labelledby="att-title" ref={ref}>
+    // `cam`: the selfie camera fills a phone's screen (styles.css); wide screens keep the card.
+    <div className={'att-overlay' + (cameraFor ? ' cam' : '')} onClick={(e) => { if (e.target === e.currentTarget && !working) onClose() }}>
+      <div className={'att-sheet' + (cameraFor ? ' cam' : '')} role="dialog" aria-modal="true" aria-labelledby="att-title" ref={ref}>
         <div className="att-head">
           <div>
             <div id="att-title" className="att-title">Attendance</div>
