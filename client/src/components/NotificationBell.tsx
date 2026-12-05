@@ -231,7 +231,7 @@ export default function NotificationBell() {
               >
                 <NotifIcon type={n.type} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="notif-msg">{n.message}</div>
+                  <div className={n.type === 'status_summary' ? 'notif-msg notif-msg-lines' : 'notif-msg'}>{n.message}</div>
                   <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>{new Date(n.created_at).toLocaleString()}</div>
                 </div>
                 {!n.read && <span className="notif-unread-dot" title="Unread" />}

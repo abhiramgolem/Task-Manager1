@@ -3209,6 +3209,9 @@ body.is-split-view .tasks-page { flex: 1; min-height: 0; }
 /* Three lines at most: a task with a pasted paragraph for a title made one
    notification fill the whole panel. Opening it shows the task in full. */
 .notif-msg { line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* The daily status summary (server routes/workStatus.js): the group's totals,
+   then a line per department, kept as lines and shown whole. */
+.notif-msg-lines { white-space: pre-line; -webkit-line-clamp: 8; }
 /* Phones: a 330px panel hung off the bell sat narrow and off-centre (the
    avatar is to the bell's right), so it becomes a sheet across the screen,
    10px in from each edge. top stays auto: a fixed box with no top keeps its

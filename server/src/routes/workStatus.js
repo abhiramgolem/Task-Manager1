@@ -76,13 +76,16 @@ function statusConv(user, convId) {
 // Everyone in the group, with today's colour. Managers, admins and the summary's
 // readers are listed (they may pick a colour too) but flagged, since only
 // employees are expected to check in: they are who the reminder goes to and who
-// "not yet" counts.
+// "not yet" counts. Each person's department rides along for the summary's
+// per-department lines.
 function todayBoard(conv, day) {
   const readers = new Set(summaryReaders(conv.org_id).filter((x) => x.user).map((x) => x.user.id))
   return db.prepare(`
-    SELECT u.id AS user_id, u.name, u.avatar_color, u.avatar_file, u.role AS org_role, s.color, s.updated_at AS at
+    SELECT u.id AS user_id, u.name, u.avatar_color, u.avatar_file, u.role AS org_role, d.name AS department,
+           s.color, s.updated_at AS at
     FROM chat_participants cp
     JOIN users u ON u.id = cp.user_id
+    LEFT JOIN departments d ON d.id = u.department_id AND d.org_id = u.org_id
     LEFT JOIN work_status s ON s.conversation_id = cp.conversation_id AND s.user_id = cp.user_id AND s.day = ?
     WHERE cp.conversation_id = ?
     ORDER BY u.name`).all(day, conv.id)
@@ -173,6 +176,37 @@ const done = (key) => !!db.prepare('SELECT 1 FROM app_meta WHERE key=?').get(key
 const mark = (key) => db.prepare('INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)').run(key, now())
 const inWindow = (z, from, until) => slotDue(z, from) && !slotDue(z, until)
 
+// The 12:30 text: the group's totals on the first line, which is all a phone
+// shows until the notification is opened, then one line per department (the
+// owner, Dec 2026: Uday and Rajesh want IT's, Sales's… green / yellow / red,
+// not only the group's). Departments in name order, people with none last;
+// one with nothing to count (nobody picked, nobody expected) is left out, and
+// so are the lines when nobody has a department, as they would only repeat
+// the totals. "Not yet" is always on the totals, on a department only when
+// someone there has not picked.
+function summaryText(where, board) {
+  const counts = (people) => {
+    const n = (c) => people.filter((p) => p.color === c).length
+    return { green: n('green'), yellow: n('yellow'), red: n('red'), notYet: people.filter((p) => p.expected && !p.color).length }
+  }
+  const line = (c, always) => `${c.green} green, ${c.yellow} yellow, ${c.red} red` + (c.notYet || always ? `, ${c.notYet} not yet` : '')
+  const lines = [`${where} today: ${line(counts(board), true)}`]
+  const byDept = new Map()
+  for (const p of board) {
+    const k = p.department || ''
+    if (!byDept.has(k)) byDept.set(k, [])
+    byDept.get(k).push(p)
+  }
+  if (byDept.size > 1 || !byDept.has('')) {
+    const names = [...byDept.keys()].sort((a, b) => (!a - !b) || a.localeCompare(b))
+    for (const k of names) {
+      const c = counts(byDept.get(k))
+      if (c.green + c.yellow + c.red + c.notYet) lines.push(`${k || 'No department'}: ${line(c, false)}`)
+    }
+  }
+  return lines.join('\n')
+}
+
 export function runStatusJobs(at = new Date()) {
   const z = zonedNow(at)
   if (!WORK_DAYS.includes(weekday(z.date))) return
@@ -194,9 +228,7 @@ export function runStatusJobs(at = new Date()) {
     if (summary && !done(summaryKey)) {
       mark(summaryKey)
       const board = todayBoard(conv, z.date)
-      const count = (c) => board.filter((p) => p.color === c).length
-      const notYet = board.filter((p) => p.expected && !p.color).length
-      const text = `${where} today: ${count('green')} green, ${count('yellow')} yellow, ${count('red')} red, ${notYet} not yet`
+      const text = summaryText(where, board)
       const readers = summaryReaders(conv.org_id)
       for (const x of readers) if (!x.user) console.log(`  [work-status] summary for "${where}": no single person named like "${x.key}", skipped`)
       let to = readers.filter((x) => x.user).map((x) => x.user.id)
@@ -205,7 +237,7 @@ export function runStatusJobs(at = new Date()) {
       // outside it gets the counts alone, since the chat would not open for them.
       const inGroup = new Set(board.map((p) => p.user_id))
       const names = [...new Set(to)].map((uid) => db.prepare('SELECT name FROM users WHERE id=?').get(uid)?.name || uid)
-      console.log(`  [work-status] summary for "${where}" to ${names.join(', ') || 'nobody'}: ${text}`)
+      console.log(`  [work-status] summary for "${where}" to ${names.join(', ') || 'nobody'}: ${text.replace(/\n/g, ' | ')}`)
       for (const uid of new Set(to)) {
         notify(conv.org_id, uid, 'status_summary', text, null, inGroup.has(uid) ? { conversationId: conv.id } : null,
           { tag: `work_status_summary_${conv.id}` })
