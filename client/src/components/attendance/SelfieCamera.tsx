@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Ic } from '../../ui'
+import PrivacyNotice from './PrivacyNotice'
 
 // The attendance camera, ported from the Befach HRMS (selfie/selfie-camera.tsx):
 // a live selfie, taken here and now. There is deliberately no "choose from
@@ -71,11 +72,10 @@ function problemFor(error: unknown): Problem {
   return { title: 'The camera could not start', hint: 'Try again, or reload the page.', retry: true }
 }
 
-export default function SelfieCamera({ title, onCancel, onConfirm, privacyUrl }: {
+export default function SelfieCamera({ title, onCancel, onConfirm }: {
   title: string
   onCancel: () => void
   onConfirm: (photo: Blob) => void
-  privacyUrl?: string
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -87,6 +87,7 @@ export default function SelfieCamera({ title, onCancel, onConfirm, privacyUrl }:
   const [problem, setProblem] = useState<Problem | null>(null)
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null)
   const [light, setLight] = useState<'ok' | 'dark' | 'blank' | null>(null)
+  const [notice, setNotice] = useState(false)
   // The side the open camera faces (or, while starting or failed, the side
   // asked for). Only the front camera is mirrored.
   const [side, setSide] = useState<Facing>('user')
@@ -281,8 +282,9 @@ export default function SelfieCamera({ title, onCancel, onConfirm, privacyUrl }:
       </div>
       <p className="att-fine">
         Your photo and the server time are saved as proof of attendance, and your face is matched automatically to your profile photo. Only you and HR can see it.
-        {privacyUrl && <> <a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy notice</a></>}
+        {' '}<button type="button" className="att-inline-link" onClick={() => setNotice(true)} aria-haspopup="dialog" data-testid="privacy-notice-button">Privacy notice</button>
       </p>
+      {notice && <PrivacyNotice onClose={() => setNotice(false)} />}
     </div>
   )
 }

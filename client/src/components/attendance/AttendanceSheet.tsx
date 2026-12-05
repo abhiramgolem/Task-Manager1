@@ -177,7 +177,6 @@ export default function AttendanceSheet({ today, hrmsUrl, elapsed, needsVerifica
 
         {cameraFor ? (
           <SelfieCamera title={cameraFor === 'CHECK_IN' ? 'Check-in selfie' : 'Check-out selfie'}
-            privacyUrl={`${hrmsUrl}/privacy/attendance-photos`}
             onCancel={() => { setCameraFor(null); busy.current = false }} onConfirm={onPhoto} />
         ) : needsVerification ? (
           <div className="att-body">

@@ -6224,6 +6224,16 @@ body.verify-pop-open .va-coach { display: none !important; }
 .att-cam-oval { position: absolute; top: 47%; left: 50%; width: 44%; height: 70%; transform: translate(-50%, -50%); border: 2px dashed rgba(255,255,255,.6); border-radius: 50%; pointer-events: none; }
 .att-cam-msg { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; color: #e2e8f0; font-size: 13px; }
 .att-cam-msg strong { color: #fff; font-size: 14px; }
+/* "Privacy notice" under the camera: a button that reads as the link it used to
+   be, opening the PrivacyNotice pop-up instead of leaving the app. */
+.att-inline-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+/* Above the attendance sheet (.att-overlay is 1315), like a confirm dialog. */
+.att-notice-overlay { z-index: 1320; }
+.att-notice { background: var(--surface); color: var(--text); border-radius: var(--r-xl); box-shadow: var(--e-3);
+  /* Against the viewport, not 100%: .modal-overlay is a grid whose track grows to fit its item. */
+  width: min(480px, calc(100vw - 32px)); max-height: min(80vh, 640px); display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.att-notice-body { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.att-notice-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.5; }
 
 @media (max-width: 720px) {
   /* Phones: the clock icon (with its status dot) alone, plus the running time
