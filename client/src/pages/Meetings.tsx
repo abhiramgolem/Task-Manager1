@@ -14,6 +14,8 @@ import { useCallAnalyses, inProgress as analysing, callLabel } from '../lib/call
 import { MeetingDraft, loadMeetingDraft, saveMeetingDraft, clearMeetingDraft, draftLineCount, draftDuration, draftAgo } from '../lib/meetingDraft'
 import ParticipantPicker from '../components/ParticipantPicker'
 import { startPcmStream, PcmStream } from '../lib/pcmStream'
+import { guardMeeting, takeMeetingAction, meetingGuardAvailable } from '../lib/meetingGuard'
+import { pushBackHandler } from '../back'
 
 // Preset meeting titles for the dropdown; "Other" lets the user type a custom one.
 const MEETING_TITLES = ['Tech Meeting', 'Marketing Meeting', 'Sales Meeting', 'HR Meeting', 'Tech and Marketing Meeting']
@@ -726,12 +728,13 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
     recordingRef.current = false
     teardownEngines()
     keepScreenAwake(false)
+    guardMeeting(false)
   }, [])
 
   // While a meeting is open the screen stays on (native only), so it never
   // sleeps by itself in the middle of one. Recording with the screen off (a
-  // microphone foreground service, Nov 2026) was taken out on request: the
-  // screen going off is now the person's own choice, and it ends the recording.
+  // microphone foreground service, Nov 2026) was taken out on request: a phone
+  // left recording in a pocket captured a car radio and a family's evening.
   const keepScreenAwake = (on: boolean) => {
     if (!Capacitor.isNativePlatform()) return
     import('@capacitor-community/keep-awake')
@@ -739,25 +742,52 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
       .catch(() => {})
   }
 
-  // The app left the screen mid-meeting: the power button, the phone switching
-  // off, the home button or an incoming call. With the screen held on, none of
-  // that happens by accident, so it ends the recording — and Android hands a
-  // backgrounded app silence anyway. Nothing is lost: the transcript stays here
-  // and is pushed to the server as recording stops (the sync effect re-runs),
-  // and Start recording carries on the same meeting. Capacitor reports this on
-  // onStop, so a permission dialog over the app (onPause only) does not end it.
+  // The "keep the screen on" warning (lib/meetingGuard) is armed only while
+  // sound is actually being captured: a paused or stopped meeting has nothing
+  // to lose by leaving the screen.
+  useEffect(() => {
+    guardMeeting(recording && !paused, title.trim() || 'Live meeting')
+  }, [recording, paused, title])
+
+  // The app left the screen mid-meeting: the power button, Home, another app,
+  // an incoming call. Android hands a backgrounded app silence, so the meeting
+  // pauses (its clock with it), and the app wakes the phone straight back up
+  // with "keep the screen on": Keep recording or Stop, and no answer within a
+  // minute is Stop (MeetingGuard.java). No app can hold the power button back,
+  // so asking right after is the closest there is to asking first. Back on
+  // screen, this takes that answer — or, with none (VoTask opened by hand),
+  // asks here. Nothing is lost either way: the transcript stays, is pushed to
+  // the server, and Start recording carries on the same meeting. Until
+  // 2026-12 leaving simply ended the recording, and a meeting lost an hour
+  // to a pocketed phone. Capacitor reports this on onStop, so a permission
+  // dialog over the app (onPause only) does not pause it.
+  const leftRef = useRef(false)
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
     let handle: { remove: () => void } | undefined
     import('@capacitor/app').then(({ App }) => {
       App.addListener('appStateChange', ({ isActive }) => {
-        if (isActive || (!recordingRef.current && !pausedRef.current)) return
-        stop()
-        setStoppedWhy('the screen was turned off, or VoTask left the screen.')
+        if (!isActive) {
+          if (!recordingRef.current) return
+          leftRef.current = true
+          pauseRecording('VoTask left the screen.')
+          return
+        }
+        if (!leftRef.current) return
+        leftRef.current = false
+        latestRef.current?.cameBack()
       }).then((h) => { handle = h })
     }).catch(() => {})
     return () => { handle?.remove() }
   }, [])
+
+  // Android Back mid-recording used to leave the page and end the recording
+  // without a word; it asks first now, as Cancel does.
+  useEffect(() => pushBackHandler(() => {
+    if (!recording) return false
+    latestRef.current?.askStop()
+    return true
+  }), [recording])
 
   // The microphone itself can go: a phone call takes it, a headset is pulled
   // out, a laptop sleeps and wakes up with its audio devices re-enumerated. None
@@ -1021,7 +1051,20 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
     try { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null } catch {}
   }
 
-  const start = () => {
+  // False when they backed out of the warning below and nothing started.
+  const start = async () => {
+    // A new meeting on the phone starts with the one rule that keeps it whole:
+    // the screen stays on until it ends (see the appStateChange listener). Said
+    // once per meeting, not on carrying on with the same one.
+    if (!transcript.trim() && meetingGuardAvailable()) {
+      const ok = await confirmDialog({
+        title: 'Keep the screen on',
+        message: 'Keep VoTask open with the screen on for the whole meeting. Locking the phone or leaving the app pauses the recording.',
+        confirmText: 'I understand',
+        cancelText: 'Cancel',
+      })
+      if (!ok) return false
+    }
     // Only zero the clock for a genuinely new recording. Resuming a meeting that
     // was interrupted is a continuation of the same one, and restarting its timer
     // would say the previous 40 minutes never happened.
@@ -1030,10 +1073,12 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
     micRetryRef.current = 0
     keepScreenAwake(true)
     beginCapture()
+    return true
   }
 
   // Stop capturing but keep the session + transcript; show Resume. Asked for by
-  // voice, or the last resort when the mic cannot be got back.
+  // voice, when VoTask leaves the screen, or the last resort when the mic cannot
+  // be got back.
   const pauseRecording = (why = '') => {
     if (!recordingRef.current || pausedRef.current) return
     recordingRef.current = false   // halts capture loops / auto-restart
@@ -1074,6 +1119,41 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
   const close = () => { stop(); onClose() }
 
+  // Back on screen after leaving mid-meeting (see the appStateChange listener):
+  // the answer given on the phone's warning, or the question asked here.
+  const cameBack = async () => {
+    const { action, reason } = await takeMeetingAction()
+    if (!pausedRef.current) return // resumed or stopped some other way meanwhile
+    if (action === 'continue') { resumeRecording(); return }
+    if (action !== 'stop') {
+      const keep = await confirmDialog({
+        title: 'Keep recording?',
+        message: 'VoTask left the screen, so the meeting recording paused. Keep VoTask open with the screen on until the meeting ends.',
+        confirmText: 'Keep recording',
+        cancelText: 'Stop recording',
+      })
+      if (!pausedRef.current) return
+      if (keep) { resumeRecording(); return }
+    }
+    stop()
+    setStoppedWhy(reason === 'timeout'
+      ? 'VoTask left the screen and the warning got no answer within a minute.'
+      : 'Stop was chosen when VoTask left the screen.')
+  }
+  const askStop = async () => {
+    const ok = await confirmDialog({
+      title: 'Stop the recording?',
+      message: 'A meeting is being recorded. Leaving stops it — everything said so far is kept.',
+      confirmText: 'Stop and leave',
+      cancelText: 'Keep recording',
+      danger: true,
+    })
+    if (ok) close()
+  }
+  // The listeners above are registered once; these are the current handlers.
+  const latestRef = useRef<{ cameBack: () => void; askStop: () => void } | null>(null)
+  latestRef.current = { cameBack, askStop }
+
   // ---- Agent surface -------------------------------------------------------
   // Live recording is the one place in the app where reaching for the screen is
   // genuinely impractical: your hands are busy, the phone is face-down on the
@@ -1096,7 +1176,8 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
     record: async () => {
       if (recording) return { already: true }
       await flashPress(findVaEl('meetings.live.record'))
-      start()
+      // Waits on the keep-the-screen-on warning a new meeting opens with.
+      if (!(await start())) return { cancelled: true }
       await pause(400)
       return { started: true }
     },
@@ -1254,7 +1335,7 @@ function LiveMeetingModal({ defaultSpeaker, onClose, onDone }: { defaultSpeaker:
 
           {err && <div style={{ color: 'var(--danger-ink)', fontSize: 13 }}>{err}</div>}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={close}>Cancel</button>
+            <button className="btn" onClick={recording && Capacitor.isNativePlatform() ? askStop : close}>Cancel</button>
             <button data-va="meetings.live.finish" className="btn btn-primary" onClick={process} disabled={busy || recording || !transcript.trim()}>{busy ? <><span className="spinner" /> {live?.parts ? `Analyzing the last ${Math.max(1, Math.ceil((seconds - (live.analysed_seconds || 0)) / 60))} min…` : 'Analyzing…'}</> :<span className="row" style={{ gap: 6 }}><Ic name="ai" size={15} /> Analyze & extract tasks</span>}</button>
           </div>
         </div>

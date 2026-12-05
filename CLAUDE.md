@@ -239,11 +239,19 @@ the `CallRing` plugin (`lib/nativeCall.ts`). A build registers its push token wi
 `call_ring: true`; older builds get an ordinary notification instead, since they would drop
 a data-only push.
 
-A live meeting keeps the screen on (`@capacitor-community/keep-awake`) and **stops** when
-the app leaves the screen — power button, phone off, home, incoming call (`appStateChange`,
-fired on `onStop`). That is deliberate: screen-off recording through a microphone foreground
-service shipped in Nov 2026 and was removed on request. Android hands a backgrounded app
-silence, so don't try to keep capturing there without bringing such a service back.
+A live meeting keeps the screen on (`@capacitor-community/keep-awake`), and a new one
+opens with an "I understand" warning that the screen must stay on. When the app leaves the
+screen mid-recording (power button, home, another app, a call), the meeting **pauses**
+(`appStateChange`, fired on `onStop`). `MeetingGuard` (native, armed from
+`lib/meetingGuard.ts` only while sound is being captured) then wakes the phone with
+`MeetingWarningActivity` over the lock screen: Keep recording resumes. Stop, Back, power
+again, or no answer within 60 s ends the recording. On a phone call it only posts a quiet
+notification. The page takes the answer when it is back on screen, and asks in-app if
+there is none. That is deliberate: screen-off recording through a microphone foreground
+service shipped in Nov 2026 and was removed on request (a pocketed phone recorded a car
+radio and a home), and a silent stop on leaving cost a Dec 2026 meeting its last hour.
+Android hands a backgrounded app silence, so don't try to keep capturing there without
+bringing such a service back.
 
 ## Conventions
 

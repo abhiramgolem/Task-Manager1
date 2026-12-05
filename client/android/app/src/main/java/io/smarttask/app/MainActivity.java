@@ -26,6 +26,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileDownloadPlugin.class);
         registerPlugin(PushSetupPlugin.class);
         registerPlugin(EdgeSwipePlugin.class);
+        registerPlugin(MeetingGuardPlugin.class);
         super.onCreate(savedInstanceState);
         // Before any push can need them: the mention channel's vibration can
         // only be set here, not from push.ts.
@@ -48,6 +49,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onResume() {
+        // Before super, which is where Capacitor tells the page the app is back:
+        // the page then asks MeetingGuard for the answer, which must be settled.
+        MeetingGuard.onAppResumed(this);
         super.onResume();
         foreground = true;
     }
@@ -56,6 +60,14 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         foreground = false;
         super.onPause();
+    }
+
+    @Override
+    public void onStop() {
+        // Before super, which tells the page the app left: the page then pauses
+        // the meeting and stops counting it as recording.
+        MeetingGuard.onAppLeft(this);
+        super.onStop();
     }
 
     private void handleCall(Intent intent, boolean coldStart) {
