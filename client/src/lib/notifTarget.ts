@@ -21,6 +21,8 @@ export function notifTarget(n: NotifRef): string | null {
     if (n.messageId) q.set('msg', n.messageId)
     // The daily update reminder opens the card to fill in, not just the chat.
     if (n.type === 'update_reminder') q.set('update', '1')
+    // The daily status reminder and the managers' summary open the colours.
+    if (n.type === 'status_reminder' || n.type === 'status_summary') q.set('status', '1')
     return `/chats?${q}`
   }
   if (n.type?.startsWith('chat_')) return '/chats'

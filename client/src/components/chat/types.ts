@@ -71,6 +71,18 @@ export interface UpdateTemplate {
   id: string; conversation_id: string; title: string; body: string
   remind_at: string | null; remind_days: number[]; last_posted_date: string | null
 }
+// Daily work status (server routes/workStatus.js): each person's colour for the
+// day in a group that has it switched on. `expected`: an employee, who is
+// reminded and counted as "not yet" until they pick; managers may pick too.
+export type WorkColor = 'green' | 'yellow' | 'red'
+export interface WorkStatusPerson {
+  user_id: string; name: string; avatar_color?: string; avatar_file?: string | null
+  org_role: string; expected: boolean; color: WorkColor | null; at: string | null
+}
+export interface WorkStatusHistory {
+  enabled: boolean; from: string; to: string; days: string[]
+  people: { user_id: string; name: string; avatar_color?: string; avatar_file?: string | null; expected: boolean; left?: boolean; colors: Record<string, WorkColor> }[]
+}
 export interface OrgUser { id: string; name: string; email: string; role: string; avatar_color?: string; avatar_file?: string | null }
 export type Workload = Record<string, { open: number; overdue: number }>
 

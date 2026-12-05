@@ -1453,6 +1453,28 @@ export function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_archived_remote ON archived_files(remote);
   `)
+  // Daily work status (routes/workStatus.js): each person's Green / Yellow / Red
+  // for the day in a group that has it switched on (status_check). One row per
+  // person per day — picking again the same day overwrites it. `day` is the
+  // team's calendar day (TASK_MAIL_TZ). The primary key serves "everyone's
+  // colour today"; the (conversation_id, day) index serves the 30-day grid.
+  ensureColumn('chat_conversations', 'status_check', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS work_status (
+      conversation_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      org_id TEXT NOT NULL,
+      color TEXT NOT NULL CHECK (color IN ('green','yellow','red')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, user_id, day)
+    );
+    CREATE INDEX IF NOT EXISTS idx_work_status_conv_day ON work_status(conversation_id, day);
+    -- The scheduler asks "which groups have it" every minute of the morning;
+    -- a partial index answers without reading every chat.
+    CREATE INDEX IF NOT EXISTS idx_conv_status_check ON chat_conversations(status_check) WHERE status_check = 1;
+  `)
 }
 
 // Run a migration body exactly once, tracked by a key in app_meta.

@@ -38,6 +38,7 @@ import { MessageInfoSheet, DeleteDialog, PollComposer, LocationPicker, ContactPi
 import MediaViewer from '../components/chat/MediaViewer'
 import AlbumGrid, { ALBUM_MIN } from '../components/chat/AlbumGrid'
 import { UpdateCard, UpdateSheet, TodayUpdates } from '../components/chat/DailyUpdate'
+import { StatusBar } from '../components/chat/WorkStatus'
 import PhotoViewer from '../components/PhotoViewer'
 import { PdfDocPreview, openPdf } from '../components/PdfViewer'
 import { isPdf, thumbForUpload, thumbWithin, type SentThumb } from '../lib/pdf'
@@ -641,6 +642,8 @@ export default function Chats() {
   const [updateEdit, setUpdateEdit] = useState<string | null>(null) // a posted card being corrected
   const [updateFor, setUpdateFor] = useState<string | null>(null) // a teammate's card, opened by a manager
   const [todayTick, setTodayTick] = useState(0)
+  const [statusTick, setStatusTick] = useState(0) // someone here picked their colour for the day
+  const [statusOpenFor, setStatusOpenFor] = useState<string | null>(null) // ?status=1: open that chat's colours
   const [votesFor, setVotesFor] = useState<string | null>(null)
   const [locOpen, setLocOpen] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
@@ -1111,6 +1114,9 @@ export default function Chats() {
     if (!c || !user) return
     // ?update=1: the daily update reminder, which opens the card to fill in.
     if (params.get('update')) setUpdateOpen(true)
+    // ?status=1: the daily status reminder or the managers' summary — the
+    // chat with its Green / Yellow / Red list open.
+    if (params.get('status')) setStatusOpenFor(c)
     if (c === activeIdRef.current) {
       // Already open (a notification for the chat on screen). The thread will
       // not reload, so land on the line from here. The link arrived as an
@@ -1562,6 +1568,9 @@ export default function Chats() {
         } else if (d.type === 'updates-today') {
           // Someone posted a daily update here, or started or stopped reporting.
           if (inActive) setTodayTick((n) => n + 1)
+        } else if (d.type === 'work-status') {
+          // Someone here picked or changed their colour for the day.
+          if (inActive) setStatusTick((n) => n + 1)
         } else if (d.type === 'poll') {
           if (inActive) setMessages((p) => p.map((m) => (m.id === d.id ? { ...m, poll: d.poll } : m)))
         } else if (d.type === 'reaction') {
@@ -3836,6 +3845,10 @@ export default function Chats() {
             <TodayUpdates convId={active.id} refreshKey={todayTick} meId={user!.id} onFill={() => setUpdateOpen(true)}
               onOpen={(mid) => { if (!scrollToMessage(mid)) setLandOn(mid) }}
               onCard={isManager ? (uid) => { setUpdateEdit(null); setUpdateFor(uid); setUpdateOpen(true) } : undefined} />
+          )}
+          {active && (
+            <StatusBar convId={active.id} refreshKey={statusTick} meId={user!.id}
+              openNow={statusOpenFor === active.id} onOpened={() => setStatusOpenFor(null)} />
           )}
 
           {inSearchOpen && (
