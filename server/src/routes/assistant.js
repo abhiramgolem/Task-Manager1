@@ -10,7 +10,7 @@ import { getLeaderboard } from '../performance.js'
 // The voice router works with ANY configured provider (OpenRouter/Claude/OpenAI),
 // unlike assistantChat's hasLLM which only knows about Claude/OpenAI.
 import { hasLLM as hasVoiceLLM } from '../ai/voiceTask.js'
-import { resolveUser, resolveUserInfo, findSpokenAlias } from '../ai/extractor.js'
+import { resolveUser, resolveUserInfo, resolveUsers, findSpokenAlias } from '../ai/extractor.js'
 import { parseDueDate } from '../ai/dates.js'
 import { recordUsage } from '../ai/usage.js'
 import { templatesFor, blankLabels, blanksOf } from './dailyUpdates.js'
@@ -218,6 +218,37 @@ const confirm = (say, action) => ({ mode: 'confirm', say, action })
 // person, message a human) never come through here; they keep `confirm`.
 const perform = (say, action, undo = null) => ({ mode: 'do', say, action, undo })
 
+// Everyone a create_task names, owner first ("assign a task to Rahul and Vijay":
+// Rahul owns it, Vijay shares it). The model is asked for assignee_names; an
+// older-style single assignee_name still works as a list of one.
+const namesOf = (args) => {
+  const list = Array.isArray(args?.assignee_names) ? args.assignee_names : [args?.assignee_name]
+  return list.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim())
+}
+// "Rahul", "Rahul and Vijay", "Rahul, Vijay and Anjali" — for spoken lines.
+const andList = (names) => (names.length <= 1
+  ? names[0] || ''
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+// A create_task's people, resolved: owner + co-owners in the body (POST /tasks
+// reads assignee_ids, owner first; assignee_id alone keeps older apps working),
+// and the words the reply needs ("for Rahul and Vijay", who wasn't found).
+function createPeople(orgId, args) {
+  const { people, missing } = resolveUsers(orgId, namesOf(args))
+  const found = people.map((p) => p.name)
+  const who = found.length ? ` for ${andList(found)}` : ''
+  const note = missing.length
+    ? (found.length
+      ? ` (couldn't find ${andList(missing)} — leaving them off)`
+      : ` for ${andList(missing)} (not found — leaving it unassigned)`)
+    : ''
+  return {
+    people,
+    who: who + note,
+    body: { assignee_id: people[0]?.id || null, assignee_ids: people.map((p) => p.id) },
+    names: found,
+  }
+}
+
 // Express 4 does not catch rejections from async handlers, so an unexpected throw
 // here would take the whole process down. Wrap the dispatcher and degrade to a
 // spoken apology instead.
@@ -287,7 +318,7 @@ async function handleCommand(req, res) {
   // only survives inside the lookup). Accept it only if the final action really
   // targets that person — a search that informed nothing teaches nothing.
   if (call.meta?.aliasLesson) {
-    const named = a.assignee_name || a.recipient_name || a.person_name || a.person
+    const named = namesOf(a)[0] || a.recipient_name || a.person_name || a.person
     const resolved = named ? resolveUser(user.org_id, named) : null
     if (resolved && resolved.id === call.meta.aliasLesson.user_id) turnLearn.alias = call.meta.aliasLesson
   }
@@ -308,9 +339,9 @@ async function handleCommand(req, res) {
     switch (tool) {
       case 'create_task': {
         if (!s.title) return { error: 'create a task with no title' }
-        const m = s.assignee_name ? resolveUser(user.org_id, s.assignee_name) : null
+        const p = createPeople(user.org_id, s)
         const priority = PRIORITIES.includes(s.priority) ? s.priority : 'Medium'
-        return { action: { kind: 'create_task', summary: `create "${s.title}"${m ? ` for ${m.name}` : ''}`, body: { title: s.title, description: s.description || '', assignee_id: m?.id || null, priority, due_date: dueFrom(s.due_date_raw) } } }
+        return { action: { kind: 'create_task', summary: `create "${s.title}"${p.who}`, assignee_names: p.names, body: { title: s.title, description: s.description || '', ...p.body, priority, due_date: dueFrom(s.due_date_raw) } } }
       }
       case 'update_task': {
         const t = findTask(s.task_id); if (!t) return { error: "edit a task I couldn't find" }
@@ -378,19 +409,23 @@ async function handleCommand(req, res) {
 
     case 'create_task': {
       if (!a.title) return res.json(clarify('What should the task be?'))
-      const info = a.assignee_name ? resolveUserInfo(user.org_id, a.assignee_name) : { user: null, tier: 0 }
-      const match = info.user
-      if (match && info.tier >= 4) turnLearn.alias = { user_id: match.id, spoken: a.assignee_name }
-      else if (match) { const near = findSpokenAlias(transcript, match); if (near) turnLearn.alias = { user_id: match.id, spoken: near } }
+      // Everyone named, owner first; the others share the task.
+      const p = createPeople(user.org_id, a)
+      // Alias learning follows the owner, as it did when only one name was heard.
+      const owner = p.people[0]
+      if (owner) {
+        const info = resolveUserInfo(user.org_id, owner.spoken)
+        if (info.user && info.tier >= 4) turnLearn.alias = { user_id: owner.id, spoken: owner.spoken }
+        else if (info.user) { const near = findSpokenAlias(transcript, info.user); if (near) turnLearn.alias = { user_id: owner.id, spoken: near } }
+      }
       const priority = PRIORITIES.includes(a.priority) ? a.priority : 'Medium'
       const due = dueFrom(a.due_date_raw)
-      const who = match ? ` for ${match.name}` : (a.assignee_name ? ` for ${a.assignee_name} (not found — leaving it unassigned)` : '')
       // No undo action: employees can't delete tasks, so a create can't be inverted
       // uniformly. It doesn't need one — the create runs through the real New Task
       // form on screen, field by field, which IS the review step.
       return res.json(perform(
-        `Creating a ${priority.toLowerCase()} priority task "${a.title}"${who}${due ? ` due ${due}` : ''}.`,
-        { kind: 'create_task', summary: `Create "${a.title}"`, body: { title: a.title, description: a.description || '', assignee_id: match?.id || null, priority, due_date: due } },
+        `Creating a ${priority.toLowerCase()} priority task "${a.title}"${p.who}${due ? ` due ${due}` : ''}.`,
+        { kind: 'create_task', summary: `Create "${a.title}"`, assignee_names: p.names, body: { title: a.title, description: a.description || '', ...p.body, priority, due_date: due } },
       ))
     }
 

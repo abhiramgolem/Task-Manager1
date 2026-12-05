@@ -1,6 +1,6 @@
 // Turn a single spoken sentence into structured task fields.
 // Example speech: "Create a high priority task for Ravi to fix the login page bug before Friday."
-// → { title, description, assignee_name, priority, due_date_raw }
+// → { title, description, assignee_names, priority, due_date_raw }
 //
 // Mirrors the provider chain used by the meeting extractor: OpenRouter
 // (OPENROUTER_API_KEY) first, then Claude (ANTHROPIC_API_KEY), then OpenAI
@@ -24,14 +24,14 @@ A person is dictating ONE task out loud (English, Hindi, Telugu, or a code-mixed
 Extract these fields:
 - title: a SHORT, clear task title in ENGLISH (imperative, ≤ 8 words, e.g. "Fix the login page bug"). Capture only the core action — push the detail into the description. Always required.
 - description: ALWAYS write a concise 1-2 sentence description in ENGLISH that explains what the task involves — the goal, context, or what "done" looks like. NEVER leave it empty. If the speaker gave extra detail, summarize it here. If they gave only a short task, still write one helpful clarifying sentence about it (do NOT just repeat the title word-for-word).
-- assignee_name: the person the task is FOR, exactly as spoken (e.g. "Ravi", "Reddeppa"). null if no person was named. Pick the name from the provided team list when it clearly matches; otherwise keep the spoken name.
+- assignee_names: EVERY person the task is FOR, one name per entry, in the order spoken (e.g. ["Ravi"], or ["Rahul", "Vijay"] for "assign it to Rahul and Vijay"). The first is the main owner; the rest share the same task. [] if no person was named. Pick each name from the provided team list when it clearly matches; otherwise keep the spoken name. Never put two people in one entry.
 - priority: one of Critical | High | Medium | Low. Infer from urgency cues ("urgent"/"ASAP"/"production down"/"today" => High or Critical; routine/"whenever"/"someday" => Low). Default to "Medium" when there is no signal.
 - due_date_raw: the natural-language deadline exactly as spoken ("by Friday", "tomorrow", "repu", "next week"), or null if none.
 
 Be precise: capture exactly what the speaker asked for — do not invent tasks, people, deadlines, or priorities they did not state. Always translate title and description to English even if spoken in another language. Ignore filler, greetings, and self-corrections — capture the final intent.
 
 Respond with ONLY a JSON object, no markdown fences:
-{"title":"...","description":"...","assignee_name":"...|null","priority":"Medium","due_date_raw":"...|null"}`
+{"title":"...","description":"...","assignee_names":["..."],"priority":"Medium","due_date_raw":"...|null"}`
 
 function buildUserMsg(transcript, users) {
   const names = (users || []).map((u) => `- ${u.name}${u.role ? ` (${u.role})` : ''}`).join('\n') || 'none provided'
@@ -113,7 +113,7 @@ export async function callOpenAI(system, userMsg, onUsage) {
   return data.choices?.[0]?.message?.content || ''
 }
 
-// Returns { title, description, assignee_name, priority, due_date_raw }. Throws if
+// Returns { title, description, assignee_names, assignee_name, priority, due_date_raw }. Throws if
 // no provider is configured or the call/parse fails — the route handles fallback.
 export async function parseSpokenTask(transcript, { users = [], onUsage } = {}) {
   const hasOpenRouter = !!process.env.OPENROUTER_API_KEY
@@ -140,10 +140,16 @@ export async function parseSpokenTask(transcript, { users = [], onUsage } = {}) 
   const obj = parseJson(raw)
   if (!obj || !obj.title) throw new Error('Empty model response')
 
+  // Everyone the task is for, owner first. An older-style reply that still
+  // carries a single assignee_name is read as a list of one.
+  const names = (Array.isArray(obj.assignee_names) ? obj.assignee_names : [obj.assignee_name])
+    .filter((n) => typeof n === 'string' && n.trim())
+    .map((n) => n.trim())
   return {
     title: String(obj.title).trim(),
     description: typeof obj.description === 'string' ? obj.description.trim() : '',
-    assignee_name: obj.assignee_name ? String(obj.assignee_name).trim() : null,
+    assignee_names: names,
+    assignee_name: names[0] || null,
     priority: PRIORITIES.includes(obj.priority) ? obj.priority : 'Medium',
     due_date_raw: obj.due_date_raw ? String(obj.due_date_raw).trim() : null,
   }

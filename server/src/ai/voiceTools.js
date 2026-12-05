@@ -32,9 +32,12 @@ export const TOOLS = [
     desc: 'Create a NEW task. This is what "assign a task to Ravi", "give Anjali a task", '
       + '"add a task for the deck review" and "create a task" ALL mean — the word "assign" does '
       + 'NOT imply an existing task. If the user names work that does not exist yet, it is this '
-      + 'tool, and the assignee simply becomes assignee_name. Only reach for assign_task when '
-      + 'they point at a task that already exists.',
-    args: 'title (short, English), description, assignee_name|null, priority (' + PRIORITIES.join('|') + '), due_date_raw (deadline exactly as spoken, or null)' },
+      + 'tool, and the people simply go in assignee_names. Only reach for assign_task when '
+      + 'they point at a task that already exists. Several people for ONE piece of work '
+      + '("assign a task to Rahul and Vijay") is ONE create_task with all of them in '
+      + 'assignee_names, owner first — they share it. Only "each" / "separately" / "one task '
+      + 'each" means a plan of separate create_task steps.',
+    args: 'title (short, English), description, assignee_names (array: everyone the task is for, in the order spoken, owner first; [] if nobody named), priority (' + PRIORITIES.join('|') + '), due_date_raw (deadline exactly as spoken, or null)' },
 
   { name: 'update_task', kind: 'mutate', roles: ALL,
     desc: "Edit an EXISTING task's details: rename it, change its description, due date, priority, or progress. Use this for 'edit', 'rename', 'change the due date', 'set progress to 50%'.",
@@ -209,6 +212,7 @@ RULES:
   {"tool":"plan","steps":[{"tool":"<name>","args":{...}}, ...],"say":"one natural sentence describing everything you'll do"}
   Fill exact task ids from the TASKS snapshot and names from the TEAM list. Expand "everyone overdue / all of X's tasks / both of them" into one step per person/task using the snapshot. Plan steps may ONLY use these mutation tools: create_task, update_task, set_status, assign_task, add_comment, delete_task, send_message. Max 10 steps. For a SINGLE action, use the normal one-tool form (do NOT wrap it in a plan).
 - CHATS vs COMMENTS: "message / tell / ping / text someone (in chat / personally)" means a real chat message → use send_message. Only use add_comment when they explicitly say "comment on the task" or "add a note to the task".
+- SHARED TASK: "assign a task to Rahul and Vijay" is ONE create_task with assignee_names ["Rahul","Vijay"] (they share it) — NOT a plan. Only "each" / "separately" / "one task each" means separate create_task steps.
 - When a tool targets an existing task, copy its exact id from the snapshot into task_id. If several tasks plausibly match, use "clarify" and name the top options. If none match, use "clarify".
 - NEVER compute or guess numbers/metrics yourself — call get_overview / get_workload / group_tasks and let the system count.
 - If the request is a question rather than a command, use "ask".

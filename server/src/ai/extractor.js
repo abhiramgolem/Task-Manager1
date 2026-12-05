@@ -55,6 +55,28 @@ export function resolveUser(orgId, rawName) {
   return resolveUserInfo(orgId, rawName).user
 }
 
+// Several spoken names → the people they mean, in the order spoken ("assign it
+// to Rahul and Vijay": Rahul first, so Rahul owns it and Vijay shares it). A
+// model that still packs everyone into one string ("Rahul and Vijay") is split
+// on and / aur / mariyu / & / commas. The same person said twice counts once.
+// Returns who was found and which names matched nobody, so the caller can say so.
+export function resolveUsers(orgId, rawNames, max = 10) {
+  const list = (Array.isArray(rawNames) ? rawNames : [rawNames])
+    .flatMap((n) => String(n || '').split(/\s*(?:,|&|\band\b|\baur\b|\bmariyu\b)\s*/i))
+    .map((n) => n.trim())
+    .filter(Boolean)
+  const people = [], missing = [], seen = new Set()
+  for (const name of list) {
+    if (people.length >= max) break
+    const u = resolveUser(orgId, name)
+    if (!u) { if (!missing.includes(name)) missing.push(name); continue }
+    if (seen.has(u.id)) continue
+    seen.add(u.id)
+    people.push({ id: u.id, name: u.name, spoken: name })
+  }
+  return { people, missing }
+}
+
 // Small-string Levenshtein for near-miss name detection — inputs are single
 // spoken tokens, so the quadratic cost is irrelevant.
 function editDistance(a, b) {

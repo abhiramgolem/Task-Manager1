@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { db } from '../db.js'
 import { authRequired, verifyToken } from '../auth.js'
 import { id, now, audit, notify, notifyManagers, dueDateForPriority } from '../util.js'
-import { resolveUser } from '../ai/extractor.js'
+import { resolveUser, resolveUsers } from '../ai/extractor.js'
 import { indexTask, removeEmbedding } from '../ai/ragIndex.js'
 import { parseSpokenTask, hasLLM } from '../ai/voiceTask.js'
 import { interpretVoiceSearch } from '../ai/voiceSearch.js'
@@ -752,8 +752,11 @@ r.post('/parse-voice', async (req, res) => {
       users,
       onUsage: (u) => recordUsage({ orgId: req.user.org_id, userId: req.user.id, feature: 'voice_task', ...u }),
     })
-    // Resolve the spoken name to a real org user (null if no confident match).
-    const match = parsed.assignee_name ? resolveUser(req.user.org_id, parsed.assignee_name) : null
+    // Resolve every spoken name to a real org user ("to Rahul and Vijay" → both,
+    // Rahul first: he owns it, Vijay shares it). Names that match nobody are sent
+    // back so the form can say who was left off.
+    const { people, missing } = resolveUsers(req.user.org_id, parsed.assignee_names)
+    const match = people[0] || null
     // Resolve a spoken deadline ("by Friday", "tomorrow", "repu", "kal") to an
     // absolute YYYY-MM-DD, anchored to today. Try the AI's extracted phrase first,
     // then fall back to scanning the whole transcript.
@@ -762,8 +765,13 @@ r.post('/parse-voice', async (req, res) => {
     res.json({
       title: parsed.title,
       description: parsed.description,
+      // assignee_id / assignee_name: the owner, for older apps that know only one.
       assignee_id: match?.id || null,
       assignee_name: match?.name || parsed.assignee_name || null,
+      // Everyone it is for, the owner first (same order POST /tasks expects).
+      assignee_ids: people.map((p) => p.id),
+      assignees: people.map((p) => ({ id: p.id, name: p.name })),
+      unmatched_names: missing,
       priority: parsed.priority,
       due_date: due || null,
       due_date_raw: parsed.due_date_raw,
