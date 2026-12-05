@@ -3,7 +3,7 @@ import { saveFile, shareOut } from '../../lib/saveFile'
 import { Ic } from '../../ui'
 import PhotoViewer, { ViewerItem } from '../PhotoViewer'
 import type { Msg } from './types'
-import { fileUrl, isVideo, whenLabel } from './types'
+import { fileUrl, smallUrl, isVideo, whenLabel } from './types'
 import { ShareGlyph } from './glyphs'
 
 // WhatsApp's photo viewer: the picture full screen on black, who sent it and
@@ -27,6 +27,8 @@ export default function MediaViewer({ items, startId, senderName, meId, onClose,
     id: m.id,
     src: fileUrl(m),
     video: isVideo(m.file),
+    // The bubble already loaded this one, so the viewer opens on it at once.
+    placeholder: isVideo(m.file) ? undefined : smallUrl(m),
     alt: m.body || m.file?.name || 'Photo',
     title: m.sender_id === meId ? 'You' : senderName(m.sender_id),
     subtitle: whenLabel(m.created_at),

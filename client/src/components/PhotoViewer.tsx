@@ -19,6 +19,8 @@ export interface ViewerItem {
   id: string
   src: string
   video?: boolean
+  // A small copy already cached (see ZoomMedia), shown while src loads.
+  placeholder?: string
   alt: string
   // The top line (who sent it, or the file's name) and the one under it
   // (when, how big); "3 of 7" is added to the second.
@@ -80,7 +82,7 @@ export default function PhotoViewer({ items, startId, onClose, actions, label = 
   if (!it) return null
   // The neighbours slide in with a swipe; drawing them off screen also loads
   // them ahead, so stepping to them is instant.
-  const peek = (n?: ViewerItem) => (n ? { src: n.src, video: n.video } : null)
+  const peek = (n?: ViewerItem) => (n ? { src: n.src, video: n.video, placeholder: n.placeholder } : null)
   const sub = [it.subtitle, items.length > 1 ? `${idx + 1} of ${items.length}` : ''].filter(Boolean).join(' · ')
 
   return (
@@ -100,7 +102,7 @@ export default function PhotoViewer({ items, startId, onClose, actions, label = 
         {actions?.(it)}
       </div>
       <div className="mv-stage">
-        <ZoomMedia key={it.id} ref={zoomCtl} src={it.src} video={it.video} alt={it.alt}
+        <ZoomMedia key={it.id} ref={zoomCtl} src={it.src} video={it.video} placeholder={it.placeholder} alt={it.alt}
           canPrev={idx > 0} canNext={idx < items.length - 1} onStep={go} onClose={onClose}
           armedAt={armedAt.current} onZoom={setZoomed} prev={peek(items[idx - 1])} next={peek(items[idx + 1])}
           onTap={() => setBare((b) => !b)} />

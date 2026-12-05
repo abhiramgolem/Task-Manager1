@@ -35,7 +35,13 @@ const TURN_MS = 200
 const VIDEO_BAR = 64
 
 // A neighbour waiting off screen to slide in.
-export interface Peek { src: string; video?: boolean }
+// placeholder: a small copy of the picture already in the browser's cache (the
+// chat bubble's /small), shown until the original arrives.
+export interface Peek { src: string; video?: boolean; placeholder?: string }
+
+// The original while it loads under a placeholder: out of the layout and unseen,
+// so the placeholder alone decides where the picture sits until the swap.
+const LOADING_UNDER: React.CSSProperties = { position: 'absolute', opacity: 0 }
 
 // The picture's scale and offset from where it sits unzoomed.
 interface Zoom { s: number; x: number; y: number }
@@ -93,6 +99,9 @@ export interface ZoomHandle {
 const ZoomMedia = forwardRef<ZoomHandle, {
   src: string
   video?: boolean
+  // A photo's small copy, already cached by the thread: shown at once while the
+  // original (which the thread no longer downloads) loads, then swapped for it.
+  placeholder?: string
   alt: string
   canPrev: boolean
   canNext: boolean
@@ -109,7 +118,7 @@ const ZoomMedia = forwardRef<ZoomHandle, {
   next?: Peek | null
   // A finger's single tap (see the gesture list above).
   onTap?: () => void
-}>(function ZoomMedia({ src, video = false, alt, canPrev, canNext, onStep, onClose, armedAt, onZoom, prev, next, onTap }, handle) {
+}>(function ZoomMedia({ src, video = false, placeholder, alt, canPrev, canNext, onStep, onClose, armedAt, onZoom, prev, next, onTap }, handle) {
   const [state, setState] = useState<'loading' | 'ready' | 'broken'>('loading')
   const [zoomed, setZoomed] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -389,8 +398,10 @@ const ZoomMedia = forwardRef<ZoomHandle, {
   } else {
     body = (
       <>
+        {state === 'loading' && placeholder && <img className="zm-img zm-ph" src={placeholder} alt="" aria-hidden="true" draggable={false} />}
         {state === 'loading' && <span className="spinner zm-spin" aria-hidden="true" />}
         <img ref={setMedia} className="zm-img" src={src} alt={alt} draggable={false}
+          style={state === 'loading' && placeholder ? LOADING_UNDER : undefined}
           onLoad={() => setState('ready')} onError={() => setState('broken')} />
       </>
     )
@@ -415,6 +426,9 @@ const ZoomMedia = forwardRef<ZoomHandle, {
 // time, so the picture is there when the turn hands over. A video shows a
 // still (#t=0.1: at 0 many encoders give a black frame) and a play mark.
 const PeekLayer = forwardRef<HTMLDivElement, { side: 'prev' | 'next'; peek: Peek }>(function PeekLayer({ side, peek }, ref) {
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => { setLoaded(false) }, [peek.src])
+  const under = !loaded && !!peek.placeholder
   return (
     <div ref={ref} className={'zm-peek ' + side} aria-hidden="true">
       {peek.video ? (
@@ -422,7 +436,13 @@ const PeekLayer = forwardRef<HTMLDivElement, { side: 'prev' | 'next'; peek: Peek
           <video className="zm-video" src={peek.src + '#t=0.1'} preload="metadata" muted playsInline disablePictureInPicture disableRemotePlayback />
           <span className="zm-peek-play"><Ic name="play" size={28} /></span>
         </>
-      ) : <img className="zm-img" src={peek.src} alt="" draggable={false} decoding="async" />}
+      ) : (
+        <>
+          {under && <img className="zm-img zm-ph" src={peek.placeholder} alt="" draggable={false} />}
+          <img className="zm-img" src={peek.src} alt="" draggable={false} decoding="async"
+            style={under ? LOADING_UNDER : undefined} onLoad={() => setLoaded(true)} />
+        </>
+      )}
     </div>
   )
 })

@@ -5469,6 +5469,10 @@ button.mc-open { border: 0; background: transparent; padding: 0; font: inherit; 
 /* Zoom: double-click or pinch the picture; drag it around once zoomed; a
    click on the dark ground zooms back out. */
 .zm-img { cursor: zoom-in; }
+/* The small copy shown while the original loads (ZoomMedia's placeholder):
+   stretched to the box and fitted inside it, so it fills the same space the
+   full-size picture will, and the swap doesn't jump. */
+.zm-img.zm-ph { width: 100%; height: 100%; cursor: default; }
 .zm-box.zoomed { cursor: zoom-out; }
 .zm-box.zoomed .zm-img { cursor: grab; }
 .zm-box.zoomed.dragging .zm-img { cursor: grabbing; }

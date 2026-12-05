@@ -820,7 +820,7 @@ function Lightbox({ kind, items, index, total, meId, onIndex, onClose, onShowMes
 
   // The neighbours slide in with a swipe; drawing them off screen also loads
   // them ahead, so stepping to them is instant.
-  const peek = (n?: MediaFileItem) => (n ? { src: chatFileUrl(n.id), video: kind === 'videos' } : null)
+  const peek = (n?: MediaFileItem) => (n ? { src: chatFileUrl(n.id), video: kind === 'videos', placeholder: kind === 'videos' ? undefined : chatSmallUrl(n.id) } : null)
 
   const count = Math.max(total, items.length)
   const when = [dayOf(it.created_at), clockOf(it.created_at), count > 1 ? `${index + 1} of ${count}` : ''].filter(Boolean).join(' · ')
@@ -841,7 +841,7 @@ function Lightbox({ kind, items, index, total, meId, onIndex, onClose, onShowMes
         </div>
       </div>
       <div className="ci-lb-stage">
-        <ZoomMedia key={it.id} src={chatFileUrl(it.id)} video={kind === 'videos'} alt={it.caption || it.name || (kind === 'images' ? 'Image' : 'Video')}
+        <ZoomMedia key={it.id} src={chatFileUrl(it.id)} video={kind === 'videos'} placeholder={kind === 'videos' ? undefined : chatSmallUrl(it.id)} alt={it.caption || it.name || (kind === 'images' ? 'Image' : 'Video')}
           canPrev={!atStart} canNext={!atEnd} onStep={go} onClose={close} armedAt={armedAt.current}
           prev={peek(items[index - 1])} next={peek(items[index + 1])} onTap={() => setBare((b) => !b)} />
         {items.length > 1 && (
