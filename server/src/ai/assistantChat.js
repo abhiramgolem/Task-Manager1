@@ -177,10 +177,11 @@ function parseModelJson(text) {
 }
 
 // OpenRouter speaks the OpenAI chat API, so `messages` passes straight through.
-// Preferred first: with google/gemini-2.5-flash this answers in ~1-2 s where
-// Claude Opus took 6-9 s — a big deal when the reply is spoken aloud.
+// Preferred first: a flash-class model answered in ~1-2 s (measured on the
+// retired google/gemini-2.5-flash) where Claude Opus took 6-9 s — a big deal
+// when the reply is spoken aloud.
 async function callOpenRouter(system, messages, onUsage) {
-  const model = process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash'
+  const model = process.env.OPENROUTER_MODEL || 'google/gemini-3.5-flash-lite'
   const res = await fetch(OPENROUTER_URL, {
     method: 'POST',
     signal: withTimeout(),

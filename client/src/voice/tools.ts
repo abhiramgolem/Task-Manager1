@@ -20,6 +20,10 @@ import { pause } from './uiController'
 import { api } from '../api'
 
 const ok = (say?: string, data?: any): ToolResult => ({ ok: true, say, data })
+// "Rahul", "Rahul and Vijay", "Rahul, Vijay and Anjali".
+const andList = (names: string[]) => (names.length <= 1
+  ? names[0] || ''
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 const fail = (say: string, suggest?: ToolResult['suggest']): ToolResult => ({ ok: false, say, suggest })
 
 // Route the agent takes for a given "show me X" request. Kept here rather than in the
@@ -63,9 +67,11 @@ export const TOOLS: ToolDef[] = [
       title: 'What should the task be called?',
       assignee_name: 'Who should I assign it to?',
     },
-    summarize: ({ title, assignee_name }) =>
-      `Create "${title}"${assignee_name ? ` for ${assignee_name}` : ''}`,
-    run: async ({ title, description, assignee_id, assignee_name, priority, due_date }, ctx) => {
+    summarize: ({ title, assignee_name, assignee_names }) => {
+      const who = Array.isArray(assignee_names) && assignee_names.length ? andList(assignee_names) : assignee_name
+      return `Create "${title}"${who ? ` for ${who}` : ''}`
+    },
+    run: async ({ title, description, assignee_id, assignee_ids, assignee_name, priority, due_date }, ctx) => {
       // 1. Get to the Tasks screen and open the form the human would use.
       ctx.navigate('/tasks')
       await awaitSurface('tasks')
@@ -102,13 +108,22 @@ export const TOOLS: ToolDef[] = [
       if (description) await form.setDescription({ value: description })
       if (priority) await form.setPriority({ value: priority })
       if (assigneeId) await form.setAssignee({ id: assigneeId })
+      // Everyone else it is shared with ("…to Rahul and Vijay": Vijay). Only people
+      // the server already matched; the owner is never listed twice.
+      const coIds: string[] = assigneeId && Array.isArray(assignee_ids)
+        ? assignee_ids.filter((x: any) => typeof x === 'string' && x && x !== assigneeId)
+        : []
+      if (coIds.length) await form.setCoAssignees({ ids: coIds })
       if (due_date) await form.setDueDate({ value: due_date })
 
       // The server resolves the person to an id but does not send the name back, so
       // read it off the form we just filled. Without this the agent reports "I've
       // created X" for an assignment it did make — technically true, but it drops
       // the one fact the user most needs to hear to know it picked the right person.
-      if (assigneeId && !assigneeName) assigneeName = (await form.read())?.assignee_name || null
+      const onForm = assigneeId ? await form.read() : null
+      if (assigneeId && !assigneeName) assigneeName = onForm?.assignee_name || null
+      const sharedWith: string[] = coIds.length ? onForm?.co_assignee_names || [] : []
+      if (assigneeName && sharedWith.length) assigneeName = andList([assigneeName, ...sharedWith])
 
       // 4. Stop. The form is filled; the person presses Create.
       //

@@ -34,6 +34,8 @@ const NOTIF_ICON: Record<string, { name: Parameters<typeof Ic>[0]['name']; tone:
   // and reminders out of the bell (BELL_SKIPPED_TYPES).
   chat_mention: { name: 'at', tone: 'primary' },
   call_review: { name: 'ai', tone: 'primary' },
+  // A manager's daily Green / Yellow / Red summary of a group (routes/workStatus.js).
+  status_summary: { name: 'users', tone: 'info' },
 }
 // Someone @mentioned you: in a chat, or in a task comment, which shares the
 // task_comment type with ordinary comments and differs only in its wording
@@ -229,7 +231,7 @@ export default function NotificationBell() {
               >
                 <NotifIcon type={n.type} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="notif-msg">{n.message}</div>
+                  <div className={n.type === 'status_summary' ? 'notif-msg notif-msg-lines' : 'notif-msg'}>{n.message}</div>
                   <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>{new Date(n.created_at).toLocaleString()}</div>
                 </div>
                 {!n.read && <span className="notif-unread-dot" title="Unread" />}

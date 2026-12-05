@@ -66,6 +66,10 @@ const stepFor = (action: any) => {
           title: b.title,
           description: b.description,
           assignee_id: b.assignee_id || null,
+          // Everyone it is for, owner first, and their names for the spoken line
+          // ("…to Rahul and Vijay"). Older servers send neither.
+          assignee_ids: Array.isArray(b.assignee_ids) ? b.assignee_ids : null,
+          assignee_names: Array.isArray(action.assignee_names) ? action.assignee_names : null,
           priority: b.priority,
           due_date: b.due_date,
         },

@@ -47,6 +47,18 @@
             android:turnScreenOn="true"
             android:exported="false" />
 
+        <!-- "Keep the screen on" when VoTask leaves the screen mid-meeting
+             (MeetingGuard). Its own task for the same reasons as the call screen. -->
+        <activity
+            android:name=".MeetingWarningActivity"
+            android:theme="@style/AppTheme.IncomingCall"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.smarttask.app.meetingwarning"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:exported="false" />
+
         <receiver android:name=".CallActionReceiver" android:exported="false" />
         <!-- Reply / Mark as read / Mute 1 hour under a chat's notification. -->
         <receiver android:name=".ChatActionReceiver" android:exported="false" />

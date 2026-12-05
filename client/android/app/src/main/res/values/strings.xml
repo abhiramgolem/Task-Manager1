@@ -11,4 +11,17 @@
     <string name="call_from">from %1$s</string>
     <string name="call_answer">Answer</string>
     <string name="call_decline">Decline</string>
+    <string name="meeting_guard_channel_name">Meeting recording</string>
+    <string name="meeting_guard_channel_desc">Warns when a live meeting recording pauses because VoTask left the screen</string>
+    <string name="meeting_guard_heading">Keep the screen on</string>
+    <string name="meeting_guard_body">This meeting is being recorded. Keep VoTask open with the screen on until the meeting ends. Locking the phone pauses the recording.</string>
+    <string name="meeting_guard_countdown">Recording stops in %1$d s if you don\'t answer</string>
+    <string name="meeting_guard_keep">Keep recording</string>
+    <string name="meeting_guard_stop">Stop recording</string>
+    <string name="meeting_guard_paused">Meeting recording paused</string>
+    <string name="meeting_guard_paused_text">Keep VoTask open with the screen on. Tap to keep recording.</string>
+    <string name="meeting_guard_call">Meeting paused for your call</string>
+    <string name="meeting_guard_call_text">Open VoTask after the call to keep recording.</string>
+    <string name="meeting_guard_stopped">Meeting recording stopped</string>
+    <string name="meeting_guard_stopped_text">Everything said so far is saved. Open VoTask to carry on or analyse it.</string>
 </resources>

@@ -60,7 +60,7 @@ JWT auth, bcrypt, role-based access control, an audit log of every mutation, and
 | Realtime | WebSocket (chat hub + live transcription relay) |
 | Database | SQLite via `better-sqlite3` — zero setup |
 | Auth | JWT + bcrypt + Google Sign-In |
-| LLM | OpenRouter (default `google/gemini-2.5-pro`) → Claude → OpenAI → **offline rule-based fallback** |
+| LLM | OpenRouter (meetings `google/gemini-4-carbon`, voice `google/gemini-3.5-flash-lite` → `google/gemini-4-hydrogen`) → Claude → OpenAI → **offline rule-based fallback** |
 | Speech-to-text | Sarvam (saarika), with OpenAI / Groq Whisper alternatives |
 | Embeddings | OpenAI (default) or Voyage |
 | Push | FCM HTTP v1 (hand-minted OAuth JWT — no `firebase-admin`) |
@@ -133,7 +133,7 @@ Copy `server/.env.example` to `server/.env`. Everything is optional — unset ke
 
 ```
 # LLM (first one present wins)
-OPENROUTER_API_KEY=...     OPENROUTER_MODEL=google/gemini-2.5-pro
+OPENROUTER_API_KEY=...     OPENROUTER_MEETING_MODEL=google/gemini-4-carbon  OPENROUTER_MODEL=google/gemini-3.5-flash-lite
 ANTHROPIC_API_KEY=...      ANTHROPIC_MODEL=claude-opus-4-8
 OPENAI_API_KEY=...         OPENAI_MODEL=...
 

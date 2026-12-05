@@ -93,7 +93,14 @@ function grab(id: string, src: string): Promise<Still | null> {
     v.muted = true
     v.playsInline = true
     v.crossOrigin = 'anonymous'
-    v.preload = 'auto'
+    // Only the header, then one seek for a frame: the browser fetches just those
+    // byte ranges. 'auto' let it buffer megabytes of every clip for one still.
+    v.preload = 'metadata'
+    v.addEventListener('loadedmetadata', () => {
+      if (settled) return
+      const d = isFinite(v.duration) ? v.duration : 0
+      try { v.currentTime = d ? Math.min(0.1, d / 2) : 0.1 } catch { /* not seekable: loadeddata may still come */ }
+    })
     v.addEventListener('loadeddata', draw)
     v.addEventListener('seeked', draw)
     v.addEventListener('error', () => finish(null))

@@ -12,7 +12,7 @@ import { toast } from '../lib/toast'
 import { confirmDialog, ConfirmOptions } from '../lib/confirm'
 import {
   ChatConvLite, ChatInfo, CommonGroup, ContactInfo, InfoMember, InfoView, Me, MediaCounts, MediaKind, RecentMedia, Workload,
-  MEDIA_TABS, canReview, chatFileUrl, chatInfoApi, fmtClock, fmtDay, lastSeenText, naturalCompare,
+  MEDIA_TABS, canReview, chatFileUrl, chatSmallUrl, chatInfoApi, fmtClock, fmtDay, lastSeenText, naturalCompare,
 } from '../lib/chatInfo'
 import { MediaView } from './ChatMedia'
 import InChip from './attendance/InChip'
@@ -894,7 +894,7 @@ function Thumb({ item, onOpen }: { item: RecentMedia; onOpen: () => void }) {
     <button type="button" className={'ci-p-thumb' + (video ? ' video' : '')} onClick={onOpen}
       aria-label={`${video ? 'Video' : 'Image'}${item.name ? `: ${item.name}` : ''}`} title={item.name || undefined}>
       {!video && !broken
-        ? <img src={chatFileUrl(item.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
+        ? <img src={chatSmallUrl(item.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
         : <Ic name={video ? 'play' : 'image'} size={video ? 18 : 20} />}
     </button>
   )

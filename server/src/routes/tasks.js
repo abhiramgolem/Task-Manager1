@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { db } from '../db.js'
 import { authRequired, verifyToken } from '../auth.js'
 import { id, now, audit, notify, notifyManagers, dueDateForPriority } from '../util.js'
-import { resolveUser } from '../ai/extractor.js'
+import { resolveUser, resolveUsers } from '../ai/extractor.js'
 import { indexTask, removeEmbedding } from '../ai/ragIndex.js'
 import { parseSpokenTask, hasLLM } from '../ai/voiceTask.js'
 import { interpretVoiceSearch } from '../ai/voiceSearch.js'
@@ -66,6 +66,8 @@ const taskFiles = bigFileUpload({
 // Enforces that the viewer is in the SAME org as the task the file belongs to.
 // sendStoredFile answers Range requests (a 500 MB video seeks instead of
 // downloading whole) and sandboxes HTML/SVG, which any-file-type now lets in.
+// An attachment's file never changes, so it is kept 30 days (privately: the URL
+// carries the token); it was 5 minutes, and each reopen downloaded it again.
 r.get('/attachments/:attId/file', (req, res) => {
   const user = (req.headers.authorization || '').startsWith('Bearer ')
     ? verifyToken(req.headers.authorization.slice(7))
@@ -80,10 +82,10 @@ r.get('/attachments/:attId/file', (req, res) => {
   if (!fs.existsSync(abs)) {
     // Attached from a chat file that had already moved to the archive bucket.
     const ar = archivedEntry('task_uploads/' + a.stored_name)
-    if (ar) return sendArchived(req, res, ar, { name: a.filename, type: a.file_type, maxAge: 300 })
+    if (ar) return sendArchived(req, res, ar, { name: a.filename, type: a.file_type, maxAge: 30 * 24 * 3600 })
     return res.status(404).json({ error: 'File missing' })
   }
-  sendStoredFile(req, res, abs, { name: a.filename, type: a.file_type, maxAge: 300 })
+  sendStoredFile(req, res, abs, { name: a.filename, type: a.file_type, maxAge: 30 * 24 * 3600 })
 })
 
 r.use(authRequired)
@@ -750,8 +752,11 @@ r.post('/parse-voice', async (req, res) => {
       users,
       onUsage: (u) => recordUsage({ orgId: req.user.org_id, userId: req.user.id, feature: 'voice_task', ...u }),
     })
-    // Resolve the spoken name to a real org user (null if no confident match).
-    const match = parsed.assignee_name ? resolveUser(req.user.org_id, parsed.assignee_name) : null
+    // Resolve every spoken name to a real org user ("to Rahul and Vijay" → both,
+    // Rahul first: he owns it, Vijay shares it). Names that match nobody are sent
+    // back so the form can say who was left off.
+    const { people, missing } = resolveUsers(req.user.org_id, parsed.assignee_names)
+    const match = people[0] || null
     // Resolve a spoken deadline ("by Friday", "tomorrow", "repu", "kal") to an
     // absolute YYYY-MM-DD, anchored to today. Try the AI's extracted phrase first,
     // then fall back to scanning the whole transcript.
@@ -760,8 +765,13 @@ r.post('/parse-voice', async (req, res) => {
     res.json({
       title: parsed.title,
       description: parsed.description,
+      // assignee_id / assignee_name: the owner, for older apps that know only one.
       assignee_id: match?.id || null,
       assignee_name: match?.name || parsed.assignee_name || null,
+      // Everyone it is for, the owner first (same order POST /tasks expects).
+      assignee_ids: people.map((p) => p.id),
+      assignees: people.map((p) => ({ id: p.id, name: p.name })),
+      unmatched_names: missing,
       priority: parsed.priority,
       due_date: due || null,
       due_date_raw: parsed.due_date_raw,

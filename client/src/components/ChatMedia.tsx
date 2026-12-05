@@ -13,7 +13,7 @@ import { openPdf } from './PdfViewer'
 import { isPdf } from '../lib/pdf'
 import {
   MediaKind, MediaCounts, MediaItem, MediaFileItem, LinkItem, Me,
-  MEDIA_TABS, canReview, chatInfoApi, chatFileUrl, fileExt, fmtDay, fmtClock, periodLabel, groupRuns,
+  MEDIA_TABS, canReview, chatInfoApi, chatFileUrl, chatSmallUrl, fileExt, fmtDay, fmtClock, periodLabel, groupRuns,
 } from '../lib/chatInfo'
 
 // "Media, links and docs": the WhatsApp-style browser behind the chat info
@@ -597,7 +597,7 @@ function ImageTile({ it, label, onOpen }: { it: MediaFileItem; label: string; on
     <button type="button" className="ci-media-tile" data-mid={it.id} onClick={onOpen} aria-label={label} title={it.caption || it.name || undefined}>
       {broken
         ? <span className="ci-media-ph"><Ic name="image" size={22} /></span>
-        : <img src={chatFileUrl(it.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+        : <img src={chatSmallUrl(it.id)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
     </button>
   )
 }
@@ -820,7 +820,7 @@ function Lightbox({ kind, items, index, total, meId, onIndex, onClose, onShowMes
 
   // The neighbours slide in with a swipe; drawing them off screen also loads
   // them ahead, so stepping to them is instant.
-  const peek = (n?: MediaFileItem) => (n ? { src: chatFileUrl(n.id), video: kind === 'videos' } : null)
+  const peek = (n?: MediaFileItem) => (n ? { src: chatFileUrl(n.id), video: kind === 'videos', placeholder: kind === 'videos' ? undefined : chatSmallUrl(n.id) } : null)
 
   const count = Math.max(total, items.length)
   const when = [dayOf(it.created_at), clockOf(it.created_at), count > 1 ? `${index + 1} of ${count}` : ''].filter(Boolean).join(' · ')
@@ -841,7 +841,7 @@ function Lightbox({ kind, items, index, total, meId, onIndex, onClose, onShowMes
         </div>
       </div>
       <div className="ci-lb-stage">
-        <ZoomMedia key={it.id} src={chatFileUrl(it.id)} video={kind === 'videos'} alt={it.caption || it.name || (kind === 'images' ? 'Image' : 'Video')}
+        <ZoomMedia key={it.id} src={chatFileUrl(it.id)} video={kind === 'videos'} placeholder={kind === 'videos' ? undefined : chatSmallUrl(it.id)} alt={it.caption || it.name || (kind === 'images' ? 'Image' : 'Video')}
           canPrev={!atStart} canNext={!atEnd} onStep={go} onClose={close} armedAt={armedAt.current}
           prev={peek(items[index - 1])} next={peek(items[index + 1])} onTap={() => setBare((b) => !b)} />
         {items.length > 1 && (

@@ -1236,6 +1236,13 @@ function NewTaskModal({ users, personal, draft, onUserCreated, onClose, onCreate
   // The DOM is touched only through uiController, and only to show where the agent
   // is working (scroll, ring, caret). Values always go through setForm.
   const assignable = users.filter((u) => u.role !== 'admin')
+  // Who the form currently names, for the agent to read back: the owner and
+  // everyone the task is shared with.
+  const nameOf = (uid: string) => assignable.find((u) => u.id === uid)?.name || null
+  const namesOnForm = () => ({
+    assignee_name: nameOf(form.assignee_id),
+    co_assignee_names: ((form.co_ids || []) as string[]).map(nameOf).filter(Boolean) as string[],
+  })
   useSurface('tasks.new', {
     // Match a spoken name to a real teammate. Exact wins; otherwise a unique
     // case-insensitive prefix/substring match. An ambiguous or absent name returns
@@ -1260,11 +1267,21 @@ function NewTaskModal({ users, personal, draft, onUserCreated, onClose, onCreate
       pickValue(findField('priority'), value, (v) => setPriority(v)),
     setAssignee: ({ id }: { id: string }) =>
       pickValue(findField('assignee'), id, (v) => setForm((f: any) => ({ ...f, assignee_id: v }))),
+    // The others the task is shared with ("…to Rahul and Vijay": Vijay). One pick
+    // per person on the "Also assign to" picker, so each one lands visibly. Call
+    // after setAssignee — that picker only shows once there is an owner.
+    setCoAssignees: async ({ ids }: { ids: string[] }) => {
+      for (const cid of ids || []) {
+        if (!assignable.some((u) => u.id === cid)) continue
+        await pickValue(findField('coassignee'), cid, (v) =>
+          setForm((f: any) => (v === f.assignee_id || f.co_ids.includes(v) ? f : { ...f, co_ids: [...f.co_ids, v] })))
+      }
+    },
     setDueDate: ({ value }: { value: string }) =>
       pickValue(findField('due_date'), value, (v) => { setDueManual(true); setForm((f: any) => ({ ...f, due_date: v })) }),
     // Read back what is on screen, so the agent can confirm before submitting
     // ("Creating 'Fix login bug' for Reddeppa, high priority, due Friday").
-    read: () => ({ ...form, assignee_name: assignable.find((u) => u.id === form.assignee_id)?.name || null }),
+    read: () => ({ ...form, ...namesOnForm() }),
     submit: async () => {
       await pause(260)                       // a beat so the filled form is readable
       await settle()                         // ...and make sure the last field committed
@@ -1281,7 +1298,7 @@ function NewTaskModal({ users, personal, draft, onUserCreated, onClose, onCreate
       await pause(260)
       await settle()
       await flashPress(findField('submit'))
-      return { ...form, assignee_name: assignable.find((u) => u.id === form.assignee_id)?.name || null }
+      return { ...form, ...namesOnForm() }
     },
     cancel: () => onClose(),
   })
@@ -1332,6 +1349,13 @@ function NewTaskModal({ users, personal, draft, onUserCreated, onClose, onCreate
     if (!text) return
     const d = await api.post('/tasks/parse-voice', { transcript: text })
     if (d.due_date) { setDueManual(true); dueManualRef.current = true }
+    // Everyone the speaker named, owner first ("…to Rahul and Vijay": Rahul owns
+    // it, Vijay shares it). Older servers send only assignee_id.
+    const ids: string[] = Array.isArray(d.assignee_ids) ? d.assignee_ids.filter(Boolean) : []
+    const people = asPersonal ? null
+      : ids.length ? { assignee_id: ids[0], co_ids: ids.slice(1).filter((cid) => assignable.some((u) => u.id === cid)) }
+      : d.assignee_id ? { assignee_id: d.assignee_id }
+      : null
     setForm((f: any) => {
       const priority = d.priority || f.priority
       const due = d.due_date
@@ -1343,9 +1367,11 @@ function NewTaskModal({ users, personal, draft, onUserCreated, onClose, onCreate
         description: d.description || f.description,
         priority,
         due_date: due,
-        assignee_id: !asPersonal && d.assignee_id ? d.assignee_id : f.assignee_id,
+        ...(people || {}),
       }
     })
+    const missing: string[] = Array.isArray(d.unmatched_names) ? d.unmatched_names : []
+    if (!asPersonal && missing.length) toast.info(`Couldn't find ${missing.join(', ')} — add them by hand.`)
   }
 
   // Send ONE segment for transcription. Returns its text; the caller stitches.

@@ -276,6 +276,9 @@ export const chatInfoApi = {
 // share it: it carries their session.
 export const chatFileUrl = (messageId: string, download = false) =>
   `${API_BASE}/api/chat/file/${messageId}?token=${encodeURIComponent(getToken() || '')}${download ? '&download=1' : ''}`
+// A photo at most 720 px wide, for tiles; the viewer opens chatFileUrl.
+export const chatSmallUrl = (messageId: string) =>
+  `${API_BASE}/api/chat/file/${messageId}/small?token=${encodeURIComponent(getToken() || '')}`
 
 // --------------------------------------------------------------- formatting
 

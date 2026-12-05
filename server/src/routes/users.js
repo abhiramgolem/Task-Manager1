@@ -11,6 +11,7 @@ import { publicUser } from './auth.js'
 import { sendVerificationEmail, clearEmailConfirmations, sendManagerCode, checkManagerCode, findProof, useProof } from '../emailCodes.js'
 import { CATEGORIES, orgCategories, normalizeCategory } from '../categories.js'
 import { createDepartment } from './departments.js'
+import { avatarFromUpload, LONG_CACHE } from '../images.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const AVATAR_DIR = path.join(__dirname, '..', '..', 'data', 'avatars')
@@ -30,9 +31,16 @@ r.get('/:id/avatar', (req, res) => {
   if (!target?.avatar_file) return res.status(404).json({ error: 'No avatar' })
   const abs = path.join(AVATAR_DIR, target.avatar_file)
   if (!fs.existsSync(abs)) return res.status(404).json({ error: 'Missing' })
-  const ext = path.extname(target.avatar_file); if (ext) res.type(ext)
-  res.setHeader('Cache-Control', 'private, max-age=300')
-  fs.createReadStream(abs).pipe(res)
+  // Measured December 2026: this route was ~96% of the service's bandwidth,
+  // re-sending full-size originals to every device every 5 minutes. A URL that
+  // names the photo's own file (?v=, which every caller in the app passes) can
+  // never show anything else, so it is kept for 30 days; without it (an old app
+  // build) only briefly. Either way sendFile adds an ETag, so a repeat asks
+  // "changed?" and gets a 304 rather than the photo again.
+  const cache = req.query.v === target.avatar_file ? LONG_CACHE : 'private, max-age=300'
+  res.sendFile(abs, { cacheControl: false, headers: { 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } }, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'Missing' })
+  })
 })
 
 r.use(authRequired)
@@ -47,12 +55,14 @@ const avatarUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => cb(null, (file.mimetype || '').startsWith('image/')),
 })
-r.post('/me/avatar', avatarUpload.single('file'), (req, res) => {
+r.post('/me/avatar', avatarUpload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'An image file is required' })
+  // Stored as a ~15 KB WebP (images.js); the upload as sent only if it can't be read.
+  const name = (await avatarFromUpload(req.file.path)) || req.file.filename
   const old = db.prepare('SELECT avatar_file FROM users WHERE id=?').get(req.user.id)?.avatar_file
-  db.prepare('UPDATE users SET avatar_file=? WHERE id=?').run(req.file.filename, req.user.id)
+  db.prepare('UPDATE users SET avatar_file=? WHERE id=?').run(name, req.user.id)
   if (old) try { fs.unlinkSync(path.join(AVATAR_DIR, old)) } catch {}
-  res.json({ ok: true, avatar_file: req.file.filename })
+  res.json({ ok: true, avatar_file: name })
 })
 
 // SELF-SERVICE: any signed-in user can update their OWN profile — name, preferred

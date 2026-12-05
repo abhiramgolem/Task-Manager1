@@ -24,6 +24,7 @@ import notificationRoutes from './routes/notifications.js'
 import digestRoutes from './routes/digest.js'
 import chatRoutes, { callLiveHooks } from './routes/chat.js'
 import dailyUpdateRoutes from './routes/dailyUpdates.js'
+import workStatusRoutes, { enableStatusFor132cr } from './routes/workStatus.js'
 import platformRoutes from './routes/platform.js'
 import usageRoutes from './routes/usage.js'
 import scoreRoutes from './routes/scores.js'
@@ -36,6 +37,7 @@ import uploadRoutes from './routes/uploads.js'
 import attendanceRoutes from './routes/attendance.js'
 import hrmsScoreRoutes from './routes/hrmsScores.js'
 import { startScheduler } from './scheduler.js'
+import { shrinkStoredAvatars } from './images.js'
 import { markStarted, markStopped } from './opsAlerts.js'
 import { backfillChatTaskFiles } from './taskFromMessage.js'
 import { seedUpdateCards } from './seedUpdateCards.js'
@@ -121,7 +123,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     ai_engine: process.env.OPENROUTER_API_KEY
-      ? `openrouter (voice: ${process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash'} → ${process.env.VOICE_MODEL_SMART || 'google/gemini-2.5-pro'}, meetings: ${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-2.5-pro'})`
+      ? `openrouter (voice: ${process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-3.5-flash-lite'} → ${process.env.VOICE_MODEL_SMART || 'google/gemini-4-hydrogen'}, meetings: ${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-4-carbon'})`
       : (process.env.ANTHROPIC_API_KEY ? 'claude' : (process.env.OPENAI_API_KEY ? 'openai' : 'rule-based (offline)')),
     transcription: process.env.TRANSCRIPTION_PROVIDER || 'none',
     // Which build is actually serving. Render injects these into every deploy,
@@ -152,6 +154,7 @@ app.use('/api/assistant', assistantRoutes)
 app.use('/api/notifications', notificationRoutes)
 app.use('/api/digest', digestRoutes)
 app.use('/api/chat', dailyUpdateRoutes) // daily update cards; per-route auth
+app.use('/api/chat', workStatusRoutes) // daily Green / Yellow / Red; per-route auth
 app.use('/api/chat', chatRoutes)
 app.use('/api/platform', platformRoutes)
 app.use('/api/usage', usageRoutes)
@@ -213,16 +216,23 @@ const PORT = process.env.PORT || 4000
 const server = app.listen(PORT, () => {
   console.log(`\n  SmartTask AI server → http://localhost:${PORT}`)
   console.log(`  AI engine: ${process.env.OPENROUTER_API_KEY
-    ? `OpenRouter (voice: ${process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash'} → ${process.env.VOICE_MODEL_SMART || 'google/gemini-2.5-pro'}, meetings: ${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-2.5-pro'})`
+    ? `OpenRouter (voice: ${process.env.VOICE_MODEL_FAST || process.env.OPENROUTER_MODEL || 'google/gemini-3.5-flash-lite'} → ${process.env.VOICE_MODEL_SMART || 'google/gemini-4-hydrogen'}, meetings: ${process.env.OPENROUTER_MEETING_MODEL || 'google/gemini-4-carbon'})`
     : (process.env.ANTHROPIC_API_KEY ? 'Claude (online)' : 'rule-based (offline fallback)')}`)
   const ragCount = db.prepare('SELECT COUNT(*) c FROM embeddings').get().c
   console.log(`  RAG: ${hasEmbeddings() ? `ON (${embedModel()}, ${ragCount} items indexed)` : 'OFF (no embedding key set)'}`)
   console.log(`  Users in DB: ${db.prepare('SELECT COUNT(*) c FROM users').get().c}`)
   // The 132cr team's daily update cards, until each one is made (seedUpdateCards.js).
   try { seedUpdateCards() } catch (e) { console.warn('  [update-cards] failed:', e.message) }
+  // The same group's daily Green / Yellow / Red, switched on once it is found.
+  try { enableStatusFor132cr() } catch (e) { console.warn('  [work-status] failed:', e.message) }
   // Mails the operators if the last run died instead of stopping cleanly.
   markStarted()
   startScheduler()
+  // Profile and group photos uploaded before uploads were shrunk (images.js):
+  // made small once, in the background, a minute after the boot rush.
+  setTimeout(() => {
+    shrinkStoredAvatars().catch((e) => console.warn('  [images] avatar shrink stopped:', e.message))
+  }, 60_000).unref()
   console.log('')
 })
 // Node gives a whole request — body included — 5 minutes by default, and a chat

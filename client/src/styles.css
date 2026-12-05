@@ -3209,6 +3209,9 @@ body.is-split-view .tasks-page { flex: 1; min-height: 0; }
 /* Three lines at most: a task with a pasted paragraph for a title made one
    notification fill the whole panel. Opening it shows the task in full. */
 .notif-msg { line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* The daily status summary (server routes/workStatus.js): the group's totals,
+   then a line per department, kept as lines and shown whole. */
+.notif-msg-lines { white-space: pre-line; -webkit-line-clamp: 8; }
 /* Phones: a 330px panel hung off the bell sat narrow and off-centre (the
    avatar is to the bell's right), so it becomes a sheet across the screen,
    10px in from each edge. top stays auto: a fixed box with no top keeps its
@@ -4856,6 +4859,68 @@ button.reply-quote {
 .du-state.ok { color: #15803d; }
 :root[data-theme="dark"] .du-state.ok { color: #4ade80; }
 
+/* ---- daily Green / Yellow / Red (components/chat/WorkStatus.tsx) --------------
+   Its own line under the Daily metrics bar, built like it. The semantic tokens
+   carry the colours, so dark mode follows on its own. */
+.ws-wrap { border-bottom: 1px solid var(--border); background: var(--surface); }
+.ws-bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; }
+.ws-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 3px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+.ws-main:hover { background: var(--bg); }
+.ws-ic { width: 22px; height: 22px; flex-shrink: 0; display: grid; place-items: center; border-radius: 6px; background: #334155; }
+.ws-ask { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-counts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; white-space: nowrap; overflow: hidden; }
+.ws-n { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ws-muted { color: var(--muted); }
+.ws-dot { width: 9px; height: 9px; flex-shrink: 0; display: inline-block; border-radius: 50%; }
+.ws-dot.green { background: var(--success); }
+.ws-dot.yellow { background: var(--warning); }
+.ws-dot.red { background: var(--danger); }
+.ws-dot.none { width: 8px; height: 8px; border: 1.5px dashed var(--muted); background: transparent; }
+.ws-pick { display: flex; gap: 5px; flex-shrink: 0; }
+.ws-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.ws-pill:disabled { opacity: .6; cursor: default; }
+.ws-pill.green { background: var(--success-bg); border-color: var(--success-border); color: var(--success-ink); }
+.ws-pill.yellow { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-ink); }
+.ws-pill.red { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
+.ws-pill[aria-pressed="true"] { box-shadow: 0 0 0 2px currentColor inset; }
+.ws-mine { flex-shrink: 0; }
+.ws-x { flex-shrink: 0; width: 28px; height: 28px; }
+.ws-people { list-style: none; margin: 0; padding: 0 8px 4px; max-height: 300px; overflow-y: auto; }
+.ws-people li { display: flex; align-items: center; gap: 9px; padding: 6px 4px; font-size: 13.5px; }
+.ws-people li.ws-empty { color: var(--muted); font-size: 12.5px; }
+.ws-person { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ws-state.green { color: var(--success-ink); }
+.ws-state.yellow { color: var(--warning-ink); }
+.ws-state.red { color: var(--danger-ink); }
+.ws-state.none { color: var(--muted); font-weight: 500; }
+.ws-time { margin-left: 3px; color: var(--muted); font-weight: 400; }
+.ws-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 6px; font-size: 12px; color: var(--muted); }
+.ws-link { padding: 4px; border: 0; background: transparent; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+/* Below ~380px the three pills and the question do not fit on one line: the
+   light glyph alone asks it. */
+@media (max-width: 380px) { .ws-bar .ws-ask { display: none; } .ws-pill { padding: 5px 8px; } }
+/* The 30-day grid: names stay put while the days scroll sideways on a phone. */
+.wa-sheet.ws-sheet { max-width: 760px; }
+.ws-grid-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ws-grid { width: auto; border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+/* The app-wide th (uppercase, padded, ruled) is for data tables, not this. */
+.ws-grid th { padding: 0; border: 0; text-transform: none; letter-spacing: normal; font-size: 11px; color: var(--muted); font-weight: 600; text-align: center; vertical-align: bottom; min-width: 15px; font-variant-numeric: tabular-nums; }
+.ws-grid th.sun, .ws-grid td.sun { opacity: .45; }
+.ws-grid-month { display: block; font-size: 10px; font-weight: 700; color: var(--text); text-transform: uppercase; }
+.ws-grid td { padding: 0; border: 0; text-align: center; }
+.ws-grid tbody tr:hover { background: transparent; }
+.ws-grid .ws-grid-name { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; padding-right: 8px; min-width: 0; }
+.ws-grid-who { display: flex; align-items: center; gap: 6px; max-width: 130px; color: var(--text); font-size: 12.5px; font-weight: 500; }
+.ws-grid-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-sq { display: inline-block; width: 13px; height: 13px; border-radius: 3px; vertical-align: middle; }
+.ws-sq.green { background: var(--success); }
+.ws-sq.yellow { background: var(--warning); }
+.ws-sq.red { background: var(--danger); }
+.ws-sq.none { background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); }
+.ws-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.ws-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
 /* A shared place: three map tiles centred on the pin, and its name. */
 .loc-card { display: block; width: 264px; max-width: 100%; border-radius: 10px; overflow: hidden; color: inherit; text-decoration: none; background: var(--surface); border: 1px solid var(--border); }
 .loc-map { position: relative; display: block; overflow: hidden; background: #e5e7eb; max-width: 100%; }
@@ -5469,6 +5534,10 @@ button.mc-open { border: 0; background: transparent; padding: 0; font: inherit; 
 /* Zoom: double-click or pinch the picture; drag it around once zoomed; a
    click on the dark ground zooms back out. */
 .zm-img { cursor: zoom-in; }
+/* The small copy shown while the original loads (ZoomMedia's placeholder):
+   stretched to the box and fitted inside it, so it fills the same space the
+   full-size picture will, and the swap doesn't jump. */
+.zm-img.zm-ph { width: 100%; height: 100%; cursor: default; }
 .zm-box.zoomed { cursor: zoom-out; }
 .zm-box.zoomed .zm-img { cursor: grab; }
 .zm-box.zoomed.dragging .zm-img { cursor: grabbing; }
@@ -6220,6 +6289,16 @@ body.verify-pop-open .va-coach { display: none !important; }
 .att-cam-oval { position: absolute; top: 47%; left: 50%; width: 44%; height: 70%; transform: translate(-50%, -50%); border: 2px dashed rgba(255,255,255,.6); border-radius: 50%; pointer-events: none; }
 .att-cam-msg { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; color: #e2e8f0; font-size: 13px; }
 .att-cam-msg strong { color: #fff; font-size: 14px; }
+/* "Privacy notice" under the camera: a button that reads as the link it used to
+   be, opening the PrivacyNotice pop-up instead of leaving the app. */
+.att-inline-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+/* Above the attendance sheet (.att-overlay is 1315), like a confirm dialog. */
+.att-notice-overlay { z-index: 1320; }
+.att-notice { background: var(--surface); color: var(--text); border-radius: var(--r-xl); box-shadow: var(--e-3);
+  /* Against the viewport, not 100%: .modal-overlay is a grid whose track grows to fit its item. */
+  width: min(480px, calc(100vw - 32px)); max-height: min(80vh, 640px); display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.att-notice-body { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.att-notice-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.5; }
 
 @media (max-width: 720px) {
   /* Phones: the clock icon (with its status dot) alone, plus the running time
@@ -6230,6 +6309,16 @@ body.verify-pop-open .va-coach { display: none !important; }
   .att-overlay { place-items: end stretch; padding: 0; }
   .att-sheet { width: 100%; border-radius: var(--r-xl) var(--r-xl) 0 0; max-height: 92vh; padding: 16px 16px calc(14px + env(safe-area-inset-bottom)); }
   .att-actions .btn { flex: 1 1 auto; }
+  /* Selfie camera: the whole screen, like a phone's own camera app. The picture
+     takes every pixel the title and the buttons leave (AttendanceSheet `cam`). */
+  .att-overlay.cam { place-items: stretch; }
+  .att-sheet.cam { height: 100vh; height: 100dvh; max-height: none; border-radius: 0; overflow: hidden; gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+  .att-sheet.cam .att-sub, .att-sheet.cam .att-link { display: none; }
+  .att-sheet.cam .att-cam { flex: 1; min-height: 0; }
+  .att-sheet.cam .att-cam-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
+  /* A tall frame: the guide stays face-shaped instead of a thin, stretched oval. */
+  .att-sheet.cam .att-cam-oval { width: 66%; height: auto; aspect-ratio: 3 / 4; max-height: 70%; }
 }
 
 /* --- Check-in / Out card at the top of the sidebar (as in Cliq) ----------- */

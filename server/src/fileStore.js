@@ -314,7 +314,10 @@ export function storedFileHeaders(req, res, stored, { name, type, maxAge }) {
   // and a clip still plays.
   if (type && !/^application\/octet-stream\b/i.test(type)) res.type(type)
   res.setHeader('Content-Disposition', disposition(req.query.download === '1' ? 'attachment' : 'inline', filename))
-  res.setHeader('Cache-Control', `private, max-age=${maxAge}`)
+  // A day or more is only ever given to a URL whose bytes cannot change (a
+  // message's or attachment's own file): `immutable` stops browsers re-asking
+  // for it on a reload.
+  res.setHeader('Cache-Control', `private, max-age=${maxAge}${maxAge >= 86400 ? ', immutable' : ''}`)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   if (ACTIVE_TYPE.test(type || '') || ACTIVE_EXT.test(stored) || ACTIVE_EXT.test(filename)) {
