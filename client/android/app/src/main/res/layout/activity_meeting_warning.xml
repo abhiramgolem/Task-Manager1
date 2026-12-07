@@ -91,7 +91,7 @@
         android:layout_height="56dp"
         android:layout_marginTop="10dp"
         android:layout_marginBottom="48dp"
-        android:backgroundTint="#3B4A54"
+        android:backgroundTint="#DC2626"
         android:text="@string/meeting_guard_stop"
         android:textAllCaps="false"
         android:textColor="#FFFFFF"

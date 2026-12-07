@@ -229,8 +229,11 @@ label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; 
    stay the one obviously-primary action in the row. The confirm dialog's solid
    red .btn-danger-solid is no secondary button either: at 0,3,0 this rule beat
    its 0,1,0 and painted "Delete" like "Cancel". It joins .btn-danger in one
-   :not() list, which keeps the specificity every other button resolves at. */
-.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid),
+   :not() list, which keeps the specificity every other button resolves at.
+   The meeting recorder's green Start / red Stop (.btn-rec-start, .btn-rec-stop)
+   are in that list for the same reason: this tint painted both orange, and the
+   colour is how people read the meeting's state without reading the label. */
+.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid, .btn-rec-start, .btn-rec-stop),
 .toolbar select,
 .toolbar-filters select,
 .act-bar select {
@@ -238,7 +241,7 @@ label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; 
   border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   color: color-mix(in srgb, var(--primary) 55%, var(--text));
 }
-.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid):hover,
+.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid, .btn-rec-start, .btn-rec-stop):hover,
 .toolbar select:hover,
 .toolbar-filters select:hover,
 .act-bar select:hover {
