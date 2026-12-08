@@ -20,6 +20,7 @@ import { MB, bigFileUpload, streamingStorage, sendStoredFile } from '../fileStor
 import { archivedEntry, sendArchived, aliasArchived, forgetArchived, readArchived } from '../archive.js'
 import { avatarFromUpload, previewable, previewPath, makePreview, LONG_CACHE } from '../images.js'
 import { localDay } from '../clock.js'
+import { isBot, VOPEOPLE_BOT_ID } from '../vopeopleBot.js'
 
 // Internal team chat (WhatsApp-style): 1:1 + group conversations, file attachments,
 // real-time delivery, replies (also privately, from a group), reactions, stars,
@@ -1219,8 +1220,9 @@ r.delete('/conversations/:id/members/:userId', (req, res) => {
   const conv = db.prepare('SELECT * FROM chat_conversations WHERE id=?').get(req.params.id)
   // The last admin walked out: hand the group to whoever has been in it
   // longest, as WhatsApp does, so it is never left with nobody able to run it.
+  // Never the VoPeople bot: it cannot sign in to run anything.
   if (conv?.type === 'group' && !db.prepare("SELECT 1 FROM chat_participants WHERE conversation_id=? AND role='admin'").get(conv.id)) {
-    const heir = db.prepare('SELECT user_id FROM chat_participants WHERE conversation_id=? ORDER BY joined_at ASC LIMIT 1').get(conv.id)
+    const heir = db.prepare('SELECT user_id FROM chat_participants WHERE conversation_id=? AND user_id!=? ORDER BY joined_at ASC LIMIT 1').get(conv.id, VOPEOPLE_BOT_ID)
     if (heir) db.prepare("UPDATE chat_participants SET role='admin' WHERE conversation_id=? AND user_id=?").run(conv.id, heir.user_id)
   }
   postSystem(conv, req.user.id, target === req.user.id ? { action: 'left' } : { action: 'removed', targets: [target] })
@@ -1612,6 +1614,8 @@ r.get('/message/:id/info', (req, res) => {
   for (const p of people) {
     // Added to the group after this was sent: it was never theirs to receive.
     if (p.joined_at && p.joined_at > m.created_at) continue
+    // The VoPeople bot never reads; "Read by VoPeople" would only be noise.
+    if (isBot(p.id)) continue
     const who = { id: p.id, name: p.name, avatar_color: p.avatar_color, avatar_file: p.avatar_file || null }
     const readAt = first.get(m.conversation_id, p.id, '["r"]', m.created_at)?.at || null
     const isRead = !!readAt || (readPos(p) || '') >= m.created_at
@@ -3584,6 +3588,25 @@ r.post('/status', (req, res) => {
 function broadcastStatus(userId, row) {
   const orgMates = db.prepare('SELECT id FROM users WHERE org_id=(SELECT org_id FROM users WHERE id=?)').all(userId)
   for (const u of orgMates) pushToUser(u.id, { type: 'status', userId, ...row })
+}
+
+// ---------- a file posted by the server ----------
+// The daily attendance image (attendancePost.js) goes out as an ordinary photo
+// message from the VoPeople bot (vopeopleBot.js), through the same deliver() as
+// one sent from a phone, so it notifies, previews and opens like any other
+// photo, and the apps already in people's hands show it with no update.
+// Synchronous from the write of the file to the insert, so a caller can mark
+// the job done in the same turn and a restart cannot post it twice.
+export function postFileAs(conv, sender, { buffer, name, type, caption = '' }) {
+  const stored = id('cf') + path.extname(name).slice(0, 12)
+  fs.writeFileSync(path.join(UPLOAD_DIR, stored), buffer)
+  const mid = id('msg')
+  db.prepare(`INSERT INTO chat_messages (id, org_id, conversation_id, sender_id, recipient_id, body, file_name, file_stored, file_type, file_size, read, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`)
+    .run(mid, conv.org_id, conv.id, sender.id, '', String(caption).slice(0, 4000), name, stored, type, buffer.length, now())
+  const row = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(mid)
+  deliver(conv, row, sender, [])
+  return row
 }
 
 // ---------- due work, driven by scheduler.js's one-minute tick ----------

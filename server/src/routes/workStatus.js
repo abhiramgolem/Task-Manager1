@@ -25,6 +25,9 @@ import { now, notify, audit } from '../util.js'
 import { zonedNow, slotDue } from '../taskMail.js'
 import { addDays } from '../clock.js'
 import { member, pushToConversation } from './chat.js'
+// The bot that posts the daily attendance image is a member of the group but
+// never picks a colour, so it is left off the board and out of "not yet".
+import { VOPEOPLE_BOT_ID } from '../vopeopleBot.js'
 
 const r = Router()
 
@@ -87,8 +90,8 @@ function todayBoard(conv, day) {
     JOIN users u ON u.id = cp.user_id
     LEFT JOIN departments d ON d.id = u.department_id AND d.org_id = u.org_id
     LEFT JOIN work_status s ON s.conversation_id = cp.conversation_id AND s.user_id = cp.user_id AND s.day = ?
-    WHERE cp.conversation_id = ?
-    ORDER BY u.name`).all(day, conv.id)
+    WHERE cp.conversation_id = ? AND cp.user_id != ?
+    ORDER BY u.name`).all(day, conv.id, VOPEOPLE_BOT_ID)
     .map((p) => ({ ...p, color: p.color || null, at: p.color ? p.at : null, expected: !isManager(p.org_role) && !readers.has(p.user_id) }))
 }
 

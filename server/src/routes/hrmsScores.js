@@ -3,6 +3,7 @@ import { db } from '../db.js'
 import { rateLimit } from '../rateLimit.js'
 import { verifyHrmsScoresToken } from '../hrms.js'
 import { getLeaderboard } from '../performance.js'
+import { BOT_ORG_ID } from '../vopeopleBot.js'
 
 // GET /api/hrms/scores?month=yyyy-mm: the month's leaderboard points for the
 // Befach HRMS, which shows them to HR in the payroll report so incentives can
@@ -19,7 +20,8 @@ r.use(rateLimit({ name: 'hrms-scores', windowMs: 60_000, max: 30, key: (req) => 
 function orgId() {
   const configured = String(process.env.HRMS_ORG_ID || '').trim()
   if (configured) return db.prepare('SELECT id FROM organizations WHERE id=?').get(configured)?.id ?? null
-  const orgs = db.prepare('SELECT id FROM organizations LIMIT 2').all()
+  // The VoPeople bot's own organisation (vopeopleBot.js) is not a team.
+  const orgs = db.prepare('SELECT id FROM organizations WHERE id != ? LIMIT 2').all(BOT_ORG_ID)
   return orgs.length === 1 ? orgs[0].id : null
 }
 
