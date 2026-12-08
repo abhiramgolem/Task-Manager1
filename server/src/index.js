@@ -41,6 +41,7 @@ import { shrinkStoredAvatars } from './images.js'
 import { markStarted, markStopped } from './opsAlerts.js'
 import { backfillChatTaskFiles } from './taskFromMessage.js'
 import { seedUpdateCards } from './seedUpdateCards.js'
+import { enableAttendancePostFor132cr } from './attendancePost.js'
 import { attachLiveTranscribe, attachAssistantLive, attachCallLive } from './ws/liveTranscribe.js'
 import { attachChatHub } from './ws/chatHub.js'
 import { hasEmbeddings, embedModel } from './ai/embeddings.js'
@@ -225,6 +226,8 @@ const server = app.listen(PORT, () => {
   try { seedUpdateCards() } catch (e) { console.warn('  [update-cards] failed:', e.message) }
   // The same group's daily Green / Yellow / Red, switched on once it is found.
   try { enableStatusFor132cr() } catch (e) { console.warn('  [work-status] failed:', e.message) }
+  // And the VoPeople bot that posts yesterday's attendance there at 10:00 (attendancePost.js).
+  try { enableAttendancePostFor132cr() } catch (e) { console.warn('  [attendance-post] failed:', e.message) }
   // Mails the operators if the last run died instead of stopping cleanly.
   markStarted()
   startScheduler()

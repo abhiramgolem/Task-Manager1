@@ -84,6 +84,43 @@ export function verifyHrmsScoresToken(token, nowMs = Date.now()) {
   return p
 }
 
+// The HRMS daily attendance report (Reports > Daily) for one day as a PNG, for
+// the image the VoPeople bot posts each working morning (attendancePost.js). A
+// "report" token, which the HRMS accepts on that one route only. Returns the
+// image's bytes, or null with a logged reason: never throws, since a scheduler
+// tick must not die on an HRMS outage. Only a real PNG of a sane size is kept.
+const REPORT_MAX_BYTES = 5 * 1024 * 1024
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+export async function fetchDailyReportImage(date) {
+  if (!hrmsEnabled()) return null
+  try {
+    const res = await fetch(`${hrmsBaseUrl()}/api/votask/daily-report?date=${encodeURIComponent(date)}`, {
+      signal: AbortSignal.timeout(30_000),
+      headers: { authorization: `Bearer ${signHrmsToken('votask-report@system', 'report').token}` },
+    })
+    if (!res.ok) {
+      console.warn(`[hrms] daily report ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`)
+      return null
+    }
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length > REPORT_MAX_BYTES || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
+      console.warn(`[hrms] daily report: not a PNG (${buf.length} bytes)`)
+      return null
+    }
+    // The HRMS never draws a day later than its today; say so if it differs.
+    const drawn = res.headers.get('x-report-date')
+    if (drawn && drawn !== date) {
+      console.warn(`[hrms] daily report: asked for ${date}, got ${drawn}`)
+      return null
+    }
+    return buf
+  } catch (e) {
+    console.warn('[hrms] daily report failed:', e?.message || e)
+    return null
+  }
+}
+
 // The board, cached for a minute: every open VoTask tab polls it, and the HRMS
 // should see one request a minute from us, not one per tab. On any failure the
 // last good copy is served (or an empty board) — an HRMS outage must never

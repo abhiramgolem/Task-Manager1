@@ -10,6 +10,7 @@ import { sendDailyDigests } from './digest.js'
 import { runChatDue } from './routes/chat.js'
 import { runUpdateReminders } from './routes/dailyUpdates.js'
 import { runStatusJobs } from './routes/workStatus.js'
+import { runAttendancePost } from './attendancePost.js'
 import { purgeDeletedTask } from './routes/tasks.js'
 import {
   sendDailyTaskMail, sendCriticalDigest, sendNewCriticalAlerts, sendDeadlineWarnings,
@@ -97,6 +98,10 @@ async function tick() {
   // Daily Green / Yellow / Red (routes/workStatus.js): the 10:30 reminder to whoever
   // has not picked and the 12:30 summary to the group's managers, once a day each.
   try { runStatusJobs() } catch (e) { console.error('[scheduler] work status failed:', e.message) }
+  // Yesterday's attendance image from the HRMS, posted by the VoPeople bot at
+  // 10:00 Monday to Saturday (attendancePost.js). Not awaited: the HRMS draws
+  // it in a few seconds and the rest of the tick need not wait for that.
+  runAttendancePost(now).catch((e) => console.error('[scheduler] attendance post failed:', e.message))
   // In-app deadline reminders for every task (dueReminders.js): the evening
   // before, and an hour before the end of the due day.
   try { runDueReminders(now) } catch (e) { console.error('[scheduler] due reminders failed:', e.message) }
