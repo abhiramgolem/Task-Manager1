@@ -20,7 +20,7 @@ import { MB, bigFileUpload, streamingStorage, sendStoredFile } from '../fileStor
 import { archivedEntry, sendArchived, aliasArchived, forgetArchived, readArchived } from '../archive.js'
 import { avatarFromUpload, previewable, previewPath, makePreview, LONG_CACHE } from '../images.js'
 import { localDay } from '../clock.js'
-import { isBot } from '../vopeopleBot.js'
+import { isBot, VOPEOPLE_BOT_ID } from '../vopeopleBot.js'
 
 // Internal team chat (WhatsApp-style): 1:1 + group conversations, file attachments,
 // real-time delivery, replies (also privately, from a group), reactions, stars,
@@ -1220,8 +1220,9 @@ r.delete('/conversations/:id/members/:userId', (req, res) => {
   const conv = db.prepare('SELECT * FROM chat_conversations WHERE id=?').get(req.params.id)
   // The last admin walked out: hand the group to whoever has been in it
   // longest, as WhatsApp does, so it is never left with nobody able to run it.
+  // Never the VoPeople bot: it cannot sign in to run anything.
   if (conv?.type === 'group' && !db.prepare("SELECT 1 FROM chat_participants WHERE conversation_id=? AND role='admin'").get(conv.id)) {
-    const heir = db.prepare('SELECT user_id FROM chat_participants WHERE conversation_id=? ORDER BY joined_at ASC LIMIT 1').get(conv.id)
+    const heir = db.prepare('SELECT user_id FROM chat_participants WHERE conversation_id=? AND user_id!=? ORDER BY joined_at ASC LIMIT 1').get(conv.id, VOPEOPLE_BOT_ID)
     if (heir) db.prepare("UPDATE chat_participants SET role='admin' WHERE conversation_id=? AND user_id=?").run(conv.id, heir.user_id)
   }
   postSystem(conv, req.user.id, target === req.user.id ? { action: 'left' } : { action: 'removed', targets: [target] })
