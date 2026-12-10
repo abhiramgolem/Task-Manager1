@@ -63,6 +63,22 @@ export function warmRagSearch() {
   if (hasEmbeddings()) getWorker()
 }
 
+// Stop the worker and free its copy of the index. It runs on a thread of this
+// process, so that copy counts in the server's own memory — and it grows with
+// every message indexed (134k rows by Dec 2026). The nightly backup and file
+// archive (scheduler.js) stop it first, because offsite.js will not start their
+// uploads while the server is that big. The next question, or warmRagSearch(),
+// starts a new one. Not counted as a crash: `down` ignores a worker that is no
+// longer the current one, so no restart backoff follows.
+export async function stopRagSearch() {
+  const w = worker
+  if (!w) return false
+  worker = null
+  failAll(new Error('search worker stopped for the night jobs'))
+  try { await w.terminate() } catch {}
+  return true
+}
+
 function search(req) {
   const w = getWorker()
   if (!w) return Promise.reject(new Error('search worker is restarting'))

@@ -47,7 +47,7 @@ function jobFile(data) {
 
 // Parts nobody points at any more go from the bucket; rows for deleted files
 // whose parts are still shared with a live alias just go.
-async function purge(problems) {
+async function purge(problems, summary) {
   db.prepare(`DELETE FROM archived_files WHERE deleted_at IS NOT NULL
     AND remote IN (SELECT remote FROM archived_files WHERE deleted_at IS NULL)`).run()
   const dead = db.prepare('SELECT DISTINCT remote FROM archived_files WHERE deleted_at IS NOT NULL').all().map((r) => r.remote)
@@ -55,7 +55,11 @@ async function purge(problems) {
   const f = jobFile(dead)
   const r = await runWorker('archiveWorker.js', ['delete', f])
   fs.rmSync(f, { force: true })
-  if (r.error) { problems.push(`removing deleted files from storage failed: ${r.error}`); return 0 }
+  if (r.error) {
+    if (r.deferred) summary.deferred = true
+    problems.push(`removing deleted files from storage failed: ${r.error}`)
+    return 0
+  }
   for (const remote of r.deleted) db.prepare('DELETE FROM archived_files WHERE remote=? AND deleted_at IS NOT NULL').run(remote)
   for (const x of r.failed) problems.push(`could not remove ${x.remote} from storage: ${x.error}`)
   return r.deleted.length
@@ -105,14 +109,17 @@ function record(d) {
 }
 
 // `deadline`: no new file is started after this time (ms).
-export async function runArchive({ deadline = Date.now() + 3 * 3600_000 } = {}) {
+// `deferred` in the summary means a worker was held back because the server
+// was using too much memory (offsite.js). Unless this is the night's last try,
+// that is not reported: the scheduler runs it again later in the night.
+export async function runArchive({ deadline = Date.now() + 3 * 3600_000, lastTry = true } = {}) {
   if (!archiveConfigured()) return { skipped: 'FILES_S3_BUCKET is not set' }
   if (running) return { skipped: 'already running' }
   running = true
   const problems = []
-  const summary = { started_at: now(), moved: 0, moved_mb: 0, purged: 0, left_for_later: 0 }
+  const summary = { started_at: now(), moved: 0, moved_mb: 0, purged: 0, left_for_later: 0, deferred: false }
   try {
-    summary.purged = await purge(problems)
+    summary.purged = await purge(problems, summary)
     dropArchivedLocals()
     const todo = candidates()
     for (let i = 0; i < todo.length; i += BATCH) {
@@ -121,7 +128,11 @@ export async function runArchive({ deadline = Date.now() + 3 * 3600_000 } = {}) 
       const f = jobFile(batch.map(({ abs, remote }) => ({ abs, remote })))
       const r = await runWorker('archiveWorker.js', ['put', f, String(deadline)], { timeoutMs: 60 * 60_000 })
       fs.rmSync(f, { force: true })
-      if (r.error) { problems.push(`moving files to storage failed: ${r.error}`); break }
+      if (r.error) {
+        if (r.deferred) summary.deferred = true
+        problems.push(`moving files to storage failed: ${r.error}`)
+        break
+      }
       for (const d of r.done) {
         // Same file, same size as when it was read: otherwise leave it for another night.
         let size = -1
@@ -146,6 +157,7 @@ export async function runArchive({ deadline = Date.now() + 3 * 3600_000 } = {}) 
   lastRun = summary
   console.log(`[archive] moved ${summary.moved} files (${summary.moved_mb} MB) to storage, removed ${summary.purged} deleted` +
     `${summary.left_for_later ? `, ${summary.left_for_later} left for the next night` : ''}${problems.length ? `, ${problems.length} problem(s)` : ''}`)
-  if (problems.length) opsAlert('archive', 'Moving chat files to storage needs attention', problems.slice(0, 10).join('\n'), { everyMs: 20 * 3600_000 })
+  if (summary.deferred && !lastTry) console.log('[archive] held back (server memory), trying again later tonight')
+  else if (problems.length) opsAlert('archive', 'Moving chat files to storage needs attention', problems.slice(0, 10).join('\n'), { everyMs: 20 * 3600_000 })
   return summary
 }

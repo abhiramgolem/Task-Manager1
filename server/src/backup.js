@@ -55,9 +55,13 @@ const readShipped = () => { try { return JSON.parse(fs.readFileSync(SHIPPED, 'ut
 const markShipped = (name) => { const s = readShipped(); s[name] = new Date().toISOString(); fs.writeFileSync(SHIPPED, JSON.stringify(s)) }
 const rm = (name, why) => { try { fs.rmSync(fileOf(name)); console.log(`[backup] removed local ${name} (${why})`) } catch {} }
 
-async function ship(name, problems) {
+async function ship(name, problems, summary) {
   const r = await runOffsite(['upload', fileOf(name), name])
-  if (r.error) { problems.push(`off-site upload of ${name} failed: ${r.error}`); return false }
+  if (r.error) {
+    if (r.deferred) summary.deferred = true
+    problems.push(`off-site upload of ${name} failed: ${r.error}`)
+    return false
+  }
   markShipped(name)
   console.log(`[backup] ${name} shipped off-site — ${r.parts} parts, ${Math.round(r.stored_bytes / MB)} MB stored, ${r.seconds}s, worker peak ${r.peak_mb} MB`)
   return true
@@ -94,12 +98,15 @@ function makeRoom(size) {
   return !d || d.free >= need
 }
 
-// Returns a summary; never throws.
-export async function runBackup() {
+// Returns a summary; never throws. `deferred` in it means the off-site worker
+// was held back because the server was using too much memory (offsite.js).
+// Unless this is the night's last try, that is not reported: the scheduler runs
+// it again later, and the copy made here is what that later run ships.
+export async function runBackup({ lastTry = true } = {}) {
   if (running) return { skipped: 'already running' }
   running = true
   const problems = []
-  const summary = { started_at: new Date().toISOString(), offsite: offsiteEnabled(), made: null, shipped: [] }
+  const summary = { started_at: new Date().toISOString(), offsite: offsiteEnabled(), made: null, shipped: [], deferred: false }
   try {
     fs.mkdirSync(BACKUP_DIR, { recursive: true })
 
@@ -107,7 +114,7 @@ export async function runBackup() {
     //    run after this change that is the last copy made before the disk filled.
     if (offsiteEnabled()) {
       const newest = localCopies()[0]
-      if (newest && !readShipped()[newest] && await ship(newest, problems)) summary.shipped.push(newest)
+      if (newest && !readShipped()[newest] && await ship(newest, problems, summary)) summary.shipped.push(newest)
     }
     pruneLocal()
 
@@ -123,18 +130,21 @@ export async function runBackup() {
         await db.backup(part)
         fs.renameSync(part, fileOf(name))
         summary.made = name
-        console.log(`[backup] ${name} — ${Math.round(fs.statSync(fileOf(name)).size / MB)} MB`)
+        console.log(`[backup] ${name} — ${Math.round(fs.statSync(fileOf(name)).size / MB)} MB, server at ${Math.round(process.memoryUsage().rss / MB)} MB`)
       }
     }
 
     // 3. Ship it, then trim both sides.
     if (offsiteEnabled() && fs.existsSync(fileOf(name)) && !readShipped()[name]) {
-      if (await ship(name, problems)) summary.shipped.push(name)
+      if (await ship(name, problems, summary)) summary.shipped.push(name)
     }
     pruneLocal()
     if (offsiteEnabled()) {
       const p = await runOffsite(['prune', String(KEEP_OFFSITE)])
-      if (p.error) problems.push(`off-site prune failed: ${p.error}`)
+      if (p.error) {
+        if (p.deferred) summary.deferred = true
+        problems.push(`off-site prune failed: ${p.error}`)
+      }
     }
   } catch (e) {
     problems.push(`backup failed: ${e.message}`)
@@ -146,7 +156,9 @@ export async function runBackup() {
   summary.problems = problems
   summary.finished_at = new Date().toISOString()
   lastRun = summary
-  if (problems.length) {
+  if (summary.deferred && !lastTry) {
+    console.log(`[backup] off-site step held back (server memory), trying again later tonight: ${problems.join('; ')}`)
+  } else if (problems.length) {
     opsAlert('backup', 'Database backup needs attention', problems.join('\n'), { everyMs: 20 * 3600_000 })
   }
   return summary
