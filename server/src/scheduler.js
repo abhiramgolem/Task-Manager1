@@ -12,6 +12,7 @@ import { runUpdateReminders } from './routes/dailyUpdates.js'
 import { runStatusJobs } from './routes/workStatus.js'
 import { runAttendancePost } from './attendancePost.js'
 import { purgeDeletedTask } from './routes/tasks.js'
+import { stopRagSearch, warmRagSearch } from './ai/ragRetrieve.js'
 import {
   sendDailyTaskMail, sendCriticalDigest, sendNewCriticalAlerts, sendDeadlineWarnings,
   seedAlertBaseline, zonedNow, slotDue, dailyAt, criticalAt, deadlineHour, tz,
@@ -23,6 +24,24 @@ import { opsAlert } from './opsAlerts.js'
 const SEND_HOUR = Number(process.env.DIGEST_HOUR || 8) // local server time, 0-23
 const INSTANCE_MB = Number(process.env.INSTANCE_MEMORY_MB || 512)
 const MEMORY_WARN_MB = Math.round(INSTANCE_MB * 0.85)
+
+// The nightly backup / archive retries (see tick). In memory only: a restart in
+// the night just leaves the rest of that night's tries to the next night.
+const NIGHT_RETRY_MS = 20 * 60_000
+const night = { backupAt: 0, archiveAt: 0, ragPaused: false }
+const serverMb = () => Math.round(process.memoryUsage().rss / 1048576)
+
+// The AI search worker's copy of the index lives in this process's memory
+// (ragRetrieve.js) — the biggest part of it that grows with the data. Nobody
+// asks the assistant at 2 AM, so the night jobs run with it stopped, and the
+// log line says how much that gave back.
+async function pauseRagSearch() {
+  if (night.ragPaused) return
+  night.ragPaused = true
+  const before = serverMb()
+  if (await stopRagSearch()) console.log(`[night] search worker stopped for the night jobs: server ${before} MB -> ${serverMb()} MB`)
+  else console.log(`[night] server at ${before} MB`)
+}
 
 function getMeta(key) {
   const row = db.prepare('SELECT value FROM app_meta WHERE key=?').get(key)
@@ -109,16 +128,41 @@ async function tick() {
   // Nightly database backup (backup.js), in the quiet hours on the team's clock.
   // Not awaited inside the tick's marker logic: the marker goes first, so a
   // backup that crashes the night's tick isn't retried every minute.
-  if (z.hour >= 2 && z.hour < 6 && getMeta('db_backup_last') !== z.date) {
+  //
+  // Both night jobs hand their uploads to a worker that offsite.js holds back
+  // while the server itself is big. On 2026-12-10 it was at 355 MB at 02:01, so
+  // both were refused on the night's first tick and given up until the next
+  // night, with two alert mails. A refusal for memory is now tried again every
+  // NIGHT_RETRY_MS until 06:00 and only reported if the last try is refused
+  // too. Only that refusal is retried; any other failure still waits a night.
+  const inNight = z.hour >= 2 && z.hour < 6
+  const nightEnd = Date.now() + ((6 - z.hour) * 60 - z.minute) * 60_000
+  const lastTry = Date.now() + NIGHT_RETRY_MS >= nightEnd
+  const retryDue = (at) => at > 0 && Date.now() >= at
+  if (!inNight) { night.backupAt = 0; night.archiveAt = 0 }
+
+  if (inNight && (getMeta('db_backup_last') !== z.date || retryDue(night.backupAt))) {
     setMeta('db_backup_last', z.date)
-    await runBackup()
+    night.backupAt = 0
+    await pauseRagSearch()
+    const r = await runBackup({ lastTry })
+    if (r.deferred && !lastTry) night.backupAt = Date.now() + NIGHT_RETRY_MS
   }
 
   // Then, in the same quiet hours, chat files over a week old move to the
   // archive bucket (archiveFiles.js). Nothing new is started after 06:00.
-  if (z.hour >= 2 && z.hour < 6 && getMeta('files_archive_last') !== z.date) {
+  if (inNight && (getMeta('files_archive_last') !== z.date || retryDue(night.archiveAt))) {
     setMeta('files_archive_last', z.date)
-    await runArchive({ deadline: Date.now() + ((6 - z.hour) * 60 - z.minute) * 60_000 })
+    night.archiveAt = 0
+    await pauseRagSearch()
+    const r = await runArchive({ deadline: nightEnd, lastTry })
+    if (r.deferred && !lastTry) night.archiveAt = Date.now() + NIGHT_RETRY_MS
+  }
+
+  // Search comes back once neither job is waiting for another try.
+  if (night.ragPaused && !night.backupAt && !night.archiveAt) {
+    night.ragPaused = false
+    warmRagSearch()
   }
 
   // Tell the operators while the disk is running low — before it fills and
