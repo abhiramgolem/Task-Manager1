@@ -2,8 +2,8 @@
 // at the target hour it runs the digest once per day, guarded by app_meta so a
 // restart can't double-send.
 import { db } from './db.js'
-import { runBackup } from './backup.js'
-import { runArchive } from './archiveFiles.js'
+import { runBackup, lastBackupRun } from './backup.js'
+import { runArchive, lastArchiveRun } from './archiveFiles.js'
 import { runDueReminders } from './dueReminders.js'
 import { diskStatus } from './fileStore.js'
 import { sendDailyDigests } from './digest.js'
@@ -26,15 +26,18 @@ const INSTANCE_MB = Number(process.env.INSTANCE_MEMORY_MB || 512)
 const MEMORY_WARN_MB = Math.round(INSTANCE_MB * 0.85)
 
 // The nightly backup / archive retries (see tick). In memory only: a restart in
-// the night just leaves the rest of that night's tries to the next night.
+// the night loses the rest of that night's tries. That restart is mailed on its
+// own (opsAlerts.js, unclean restart) unless it was a deploy, and the next
+// night's backup ships the copy left on the disk first (backup.js, step 1).
 const NIGHT_RETRY_MS = 20 * 60_000
 const night = { backupAt: 0, archiveAt: 0, ragPaused: false }
 const serverMb = () => Math.round(process.memoryUsage().rss / 1048576)
 
 // The AI search worker's copy of the index lives in this process's memory
-// (ragRetrieve.js) — the biggest part of it that grows with the data. Nobody
-// asks the assistant at 2 AM, so the night jobs run with it stopped, and the
-// log line says how much that gave back.
+// (ragRetrieve.js) and grows with every row indexed. How much of the server's
+// memory it is on production has not been measured: the [night] log line
+// records what stopping it gives back. Nobody asks the assistant at 2 AM, so
+// the night jobs run with it stopped.
 async function pauseRagSearch() {
   if (night.ragPaused) return
   night.ragPaused = true
@@ -139,7 +142,19 @@ async function tick() {
   const nightEnd = Date.now() + ((6 - z.hour) * 60 - z.minute) * 60_000
   const lastTry = Date.now() + NIGHT_RETRY_MS >= nightEnd
   const retryDue = (at) => at > 0 && Date.now() >= at
-  if (!inNight) { night.backupAt = 0; night.archiveAt = 0 }
+  // A try still waiting at 06:00 (a long archive run held the tick past its
+  // time) never runs: say so, since without this nothing would be mailed.
+  if (!inNight && (night.backupAt || night.archiveAt)) {
+    const why = (run) => (run?.problems || []).slice(0, 5).join('\n')
+    if (night.backupAt) opsAlert('backup', 'Database backup needs attention',
+      `The off-site step was held back for server memory and its next try did not run before 06:00.\n${why(lastBackupRun())}`,
+      { everyMs: 20 * 3600_000 })
+    if (night.archiveAt) opsAlert('archive', 'Moving chat files to storage needs attention',
+      `Moving files was held back for server memory and its next try did not run before 06:00.\n${why(lastArchiveRun())}`,
+      { everyMs: 20 * 3600_000 })
+    night.backupAt = 0
+    night.archiveAt = 0
+  }
 
   if (inNight && (getMeta('db_backup_last') !== z.date || retryDue(night.backupAt))) {
     setMeta('db_backup_last', z.date)
