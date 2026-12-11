@@ -1575,6 +1575,8 @@ export default function Chats() {
           if (inActive) setMessages((p) => p.map((m) => (m.id === d.id ? { ...m, poll: d.poll } : m)))
         } else if (d.type === 'reaction') {
           if (inActive) setMessages((p) => p.map((m) => (m.id === d.id ? { ...m, reactions: d.reactions } : m)))
+          // The list's "Reacted 👍 to: …" line (server reactionLine), and taking it back.
+          loadConvosSoon()
         } else if (d.type === 'delete') {
           if (inActive) {
             if (d.scope === 'all') setMessages((p) => p.map((m) => (m.id === d.id ? { ...m, deleted: true, body: '', file: null, reactions: [] } : m)))

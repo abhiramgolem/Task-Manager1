@@ -491,12 +491,29 @@ function findOrCreateDirect(orgId, a, b) {
   return cid
 }
 
+// A reaction newer than the chat's last message is its last line, as WhatsApp
+// shows it: "Reacted 👍 to: "…"" to the author of the message ("Ravi reacted" in
+// a group), "You reacted 👍 to: "…"" to whoever reacted. It moves the chat up
+// but adds nothing to unread. The next message replaces it, and taking the
+// reaction back clears it (the reaction route), so the last message shows again.
+function reactionLine(raw, last, convId, viewerId, isGroup, parts) {
+  let r = null
+  try { r = raw ? JSON.parse(raw) : null } catch { return null }
+  if (!r?.msg || !r.at || (last && !(tsMs(r.at) > tsMs(last.created_at)))) return null
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(r.msg)
+  if (!m || m.deleted_for_all || m.conversation_id !== convId) return null
+  if (db.prepare('SELECT 1 FROM chat_message_hidden WHERE message_id=? AND user_id=?').get(m.id, viewerId)) return null
+  const who = r.by === viewerId ? 'You reacted'
+    : isGroup ? `${(parts.find((p) => p.id === r.by)?.name || 'Someone').split(' ')[0]} reacted` : 'Reacted'
+  return { at: r.at, text: `${who} ${r.emoji} to: "${clipText(snippet(m, viewerId), 60)}"` }
+}
+
 // Build the client-facing summary of one conversation for the list view.
 function summarizeConvo(conv, viewerId) {
   const parts = db.prepare(`
     SELECT u.id, u.name, u.avatar_color, u.avatar_file, u.role, u.last_seen, u.status_text, u.status_emoji, u.dnd_until, p.role AS member_role
     FROM chat_participants p JOIN users u ON u.id=p.user_id WHERE p.conversation_id=?`).all(conv.id)
-  const me = db.prepare('SELECT last_read_at, muted, pinned, muted_until, archived, marked_unread, removed_at FROM chat_participants WHERE conversation_id=? AND user_id=?').get(conv.id, viewerId)
+  const me = db.prepare('SELECT last_read_at, muted, pinned, muted_until, archived, marked_unread, removed_at, react_preview FROM chat_participants WHERE conversation_id=? AND user_id=?').get(conv.id, viewerId)
   const last = db.prepare(`
     SELECT * FROM chat_messages WHERE conversation_id=?
       AND id NOT IN (SELECT message_id FROM chat_message_hidden WHERE user_id=?)
@@ -521,6 +538,7 @@ function summarizeConvo(conv, viewerId) {
   const rc = lastMine ? receiptCtx(conv.id, viewerId) : null
   const lastSeen = !!rc && rc.othersMinRead !== null && rc.othersMinRead >= last.created_at
   const lastDelivered = lastSeen || (!!rc && rc.othersMinDelivered !== null && rc.othersMinDelivered >= last.created_at)
+  const react = reactionLine(me?.react_preview, last, conv.id, viewerId, isGroup, parts)
   return {
     id: conv.id,
     type: conv.type,
@@ -544,13 +562,14 @@ function summarizeConvo(conv, viewerId) {
     marked_unread: !!me?.marked_unread,
     // Deleted from my list, and nothing newer has arrived since.
     removed: !!me?.removed_at && (!last || last.created_at <= me.removed_at),
-    last_message: last ? clipText(snippet(last, viewerId), PREVIEW_MAX) : null,
-    last_kind: last ? (last.kind || (last.call_id ? 'call' : last.meeting_id ? 'meeting' : null)) : null,
-    last_sender_name: lastSender ? lastSender.name : null,
-    last_from_me: last ? last.sender_id === viewerId && last.kind !== 'system' : false,
-    last_seen: lastSeen,
-    last_delivered: lastDelivered,
-    last_at: last?.created_at || conv.updated_at,
+    // A reaction line names its own author and has no ticks (reactionLine).
+    last_message: react ? react.text : last ? clipText(snippet(last, viewerId), PREVIEW_MAX) : null,
+    last_kind: react ? 'reaction' : last ? (last.kind || (last.call_id ? 'call' : last.meeting_id ? 'meeting' : null)) : null,
+    last_sender_name: react ? null : lastSender ? lastSender.name : null,
+    last_from_me: react ? false : last ? last.sender_id === viewerId && last.kind !== 'system' : false,
+    last_seen: !react && lastSeen,
+    last_delivered: !react && lastDelivered,
+    last_at: react ? react.at : last?.created_at || conv.updated_at,
     unread,
   }
 }
@@ -1593,7 +1612,17 @@ r.post('/message/:id/reactions', (req, res) => {
   db.prepare('DELETE FROM chat_reactions WHERE message_id=? AND user_id=?').run(m.id, me.id)
   const added = !existing || existing.emoji !== emoji
   if (added) {
-    db.prepare('INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?,?,?,?)').run(m.id, me.id, emoji, now())
+    const at = now()
+    db.prepare('INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?,?,?,?)').run(m.id, me.id, emoji, at)
+    // The chat list's "Reacted 👍 to: …" line (reactionLine), for the author
+    // of the message and for whoever reacted; nobody else in a group sees it.
+    const line = JSON.stringify({ at, msg: m.id, by: me.id, emoji })
+    const setLine = db.prepare('UPDATE chat_participants SET react_preview=? WHERE conversation_id=? AND user_id=?')
+    for (const uid of new Set([m.sender_id, me.id])) setLine.run(line, m.conversation_id, uid)
+  } else {
+    // Taken back: if it was the line either of them sees, the last message is again.
+    db.prepare(`UPDATE chat_participants SET react_preview=NULL WHERE conversation_id=? AND user_id IN (?,?)
+      AND json_extract(react_preview, '$.msg')=? AND json_extract(react_preview, '$.by')=?`).run(m.conversation_id, m.sender_id, me.id, m.id, me.id)
   }
   const reactions = db.prepare('SELECT user_id, emoji FROM chat_reactions WHERE message_id=?').all(m.id)
   pushToConversation(m.conversation_id, { type: 'reaction', conversationId: m.conversation_id, id: m.id, reactions })
