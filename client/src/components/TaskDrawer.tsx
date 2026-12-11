@@ -18,6 +18,7 @@ import { clipboardFiles, droppedFiles, dragHasFiles } from '../lib/pasteFiles'
 import { attachable, attachToTask, fileExt } from '../lib/taskAttach'
 import { useSurface } from '../voice/uiRegistry'
 import { typeInto, pickValue, flashPress, settle, findVaEl } from '../voice/uiController'
+import { pushBackHandler } from '../back'
 
 const STATUSES = ['To Do', 'In Progress', 'Blocked', 'In Review', 'Done', 'Reopened']
 
@@ -87,6 +88,42 @@ export default function TaskDrawer({ taskId, onClose, onChange, variant = 'modal
       takeFilesRef.current(droppedFiles(e.dataTransfer))
     },
   }
+  // Phone Back closes the task, whichever page opened it. Not the docked pane:
+  // that is part of the page, so Back there means leaving the page.
+  const closeRef = useRef(onClose)
+  useEffect(() => { closeRef.current = onClose }, [onClose])
+  useEffect(() => (pane ? undefined : pushBackHandler(() => { closeRef.current(); return true })), [pane])
+  // On a phone the task opens as a bottom sheet (styles.css), and dragging its
+  // top bar down closes it, as its grab bar suggests. Only from the top bar:
+  // it never scrolls, so the drag can't fight the scrolling of the task under
+  // it. A touch that starts on one of its buttons stays a tap.
+  const drag = useRef<{ y: number; dy: number } | null>(null)
+  const settleSheet = () => {
+    const d = drag.current
+    drag.current = null
+    if (!d) return
+    if (d.dy > 80) { closeRef.current(); return }
+    const el = drawerRef.current
+    if (el) { el.style.transition = 'transform .18s ease'; el.style.transform = '' }
+  }
+  const sheetEvents = {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.target as HTMLElement
+      if (!window.matchMedia('(max-width: 720px)').matches) return
+      if (!t.closest('.drawer > .card-head') || t.closest('button, a, input, select, textarea')) return
+      drag.current = { y: e.touches[0].clientY, dy: 0 }
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const d = drag.current
+      const el = drawerRef.current
+      if (!d || !el) return
+      d.dy = Math.max(0, e.touches[0].clientY - d.y)
+      el.style.transition = 'none'
+      el.style.transform = `translateY(${d.dy}px)`
+    },
+    onTouchEnd: settleSheet,
+    onTouchCancel: settleSheet,
+  }
   // A plain function, deliberately not a component: a component declared inside
   // render is a new type every render, so React would unmount and remount the
   // whole drawer on each keystroke and every field would lose what was typed.
@@ -94,7 +131,7 @@ export default function TaskDrawer({ taskId, onClose, onChange, variant = 'modal
     ? <div className="drawer drawer-pane" ref={drawerRef} aria-label={label} {...fileEvents}>{children}</div>
     : (
       <div className="overlay" onClick={onClose}>
-        <div className="drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()} {...fileEvents}>{children}</div>
+        <div className="drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()} {...fileEvents} {...sheetEvents}>{children}</div>
       </div>
     )
   const [task, setTask] = useState<Task | null>(null)

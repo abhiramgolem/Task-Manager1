@@ -57,7 +57,7 @@ const when = (raw?: string) => {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function ProfileModal({ onClose, onFeedback, initialSection }: { onClose: () => void; onFeedback?: () => void; initialSection?: SectionId }) {
+export default function ProfileModal({ onClose, onFeedback, onManageAccounts, initialSection }: { onClose: () => void; onFeedback?: () => void; onManageAccounts?: () => void; initialSection?: SectionId }) {
   const { user, refresh, logout, switchTo, addAccount } = useAuth()
   // Everyone signed in on this device except whoever is active right now.
   const others = savedAccounts().filter((a) => a.id !== user?.id)
@@ -451,6 +451,17 @@ export default function ProfileModal({ onClose, onFeedback, initialSection }: { 
                     <span className="pf-nav-chev">›</span>
                   </button>
                 ))}
+                {/* Remove accounts from this device: the accounts sheet's manage view (App.tsx). */}
+                {onManageAccounts && (
+                  <button className="pf-nav-item" onClick={onManageAccounts}>
+                    <span className="pf-nav-ic"><Ic name="user" size={17} /></span>
+                    <span className="pf-nav-text">
+                      <span className="pf-nav-label">Manage accounts</span>
+                      <span className="muted pf-nav-hint">Remove an account from this device</span>
+                    </span>
+                    <span className="pf-nav-chev">›</span>
+                  </button>
+                )}
               </div>
             )}
             <button className="pf-nav-item" onClick={() => { onClose(); addAccount() }}>

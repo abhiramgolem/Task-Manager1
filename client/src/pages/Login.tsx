@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { googleEnabled, isNativePlatform, renderGoogleButton, nativeGoogleSignIn } from '../googleAuth'
+import { savedAccounts, addingFrom } from '../accounts'
+import { pushBackHandler } from '../back'
+import { Avatar } from '../ui'
 
 // Clean line-art eye / eye-off for the password reveal toggle.
 const EyeIcon = () => (
@@ -33,7 +36,24 @@ const TRUST = [
 ]
 
 export default function Login() {
-  const { login, loginWithGoogle } = useAuth()
+  const { login, loginWithGoogle, switchTo } = useAuth()
+  // Accounts still signed in on this device. Reached by "Add another account"
+  // (or with the active one signed out while others stay), this screen used to
+  // offer nothing but signing in, and Android Back bounced off a protected page
+  // straight back here. Like Gmail and Instagram, it now offers the way back:
+  // to the account "Add another account" was pressed from, else the one used
+  // last. Read once: this screen never changes them.
+  const [saved] = useState(savedAccounts)
+  const [from] = useState(() => {
+    const id = addingFrom()
+    return (id && saved.find((a) => a.id === id)) || null
+  })
+  const backTo = from || saved[0] || null
+  const listed = saved.filter((a) => a.id !== from?.id) // `from` has its own Back button
+  useEffect(() => {
+    if (!backTo) return
+    return pushBackHandler(() => { switchTo(backTo.id); return true })
+  }, [backTo, switchTo])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
@@ -94,9 +114,16 @@ export default function Login() {
       {/* Sign-in panel */}
       <main className="auth-panel">
         <form className="auth-card" onSubmit={submit}>
+          {from && (
+            <button type="button" className="auth-back" onClick={() => switchTo(from.id)}>
+              <span aria-hidden="true">←</span> Back to {from.name}
+            </button>
+          )}
           <div className="auth-card-head">
-            <h2>Sign in</h2>
-            <p className="muted">Welcome back. Sign in to your workspace.</p>
+            <h2>{from ? 'Add another account' : 'Sign in'}</h2>
+            <p className="muted">{from
+              ? `Sign in as someone else. ${from.name} stays signed in on this device.`
+              : 'Welcome back. Sign in to your workspace.'}</p>
           </div>
 
           <div className="field">
@@ -155,6 +182,23 @@ export default function Login() {
                 <div ref={googleBtnRef} className="google-btn-slot" />
               )}
             </>
+          )}
+
+          {listed.length > 0 && (
+            <div className="auth-saved">
+              <div className="auth-saved-label">Already signed in on this device</div>
+              {listed.map((a) => (
+                <button type="button" key={a.id} className="acct-switch-row" onClick={() => switchTo(a.id)}>
+                  {/* No photo: with nobody signed in, the avatar address has no token to carry. */}
+                  <Avatar name={a.name} color={a.avatar_color} size={34} />
+                  <span className="acct-switch-meta">
+                    <span className="acct-switch-name">{a.name}</span>
+                    <span className="muted acct-switch-mail">{a.email}</span>
+                  </span>
+                  <span className="acct-switch-chev">›</span>
+                </button>
+              ))}
+            </div>
           )}
 
           <div className="auth-links">
