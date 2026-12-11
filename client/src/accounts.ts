@@ -10,9 +10,13 @@
 // It is still a shared-machine hazard. "Log out" removes an account from this list
 // rather than only clearing the active token — otherwise signing out would leave
 // the credential sitting here, one click from being used.
-import type { User } from './api'
+import { API_BASE, type User } from './api'
 
 const KEY = 'smarttask_accounts'
+// Who "Add another account" was pressed from. The sign-in screen offers the way
+// back to them, as Gmail and Instagram do: adding an account by mistake used to
+// leave no way out but signing in.
+const ADDING_KEY = 'smarttask_adding_from'
 
 export interface SavedAccount {
   id: string
@@ -53,6 +57,36 @@ export function rememberAccount(user: User, token: string) {
 }
 
 export const forgetAccount = (id: string) => write(read().filter((a) => a.id !== id))
+
+export const addingFrom = (): string | null => { try { return localStorage.getItem(ADDING_KEY) } catch { return null } }
+export const setAddingFrom = (id: string | null) => {
+  try { if (id) localStorage.setItem(ADDING_KEY, id); else localStorage.removeItem(ADDING_KEY) } catch { /* storage off */ }
+}
+
+// The claims inside a token (no check of the signature — the server does that).
+export function tokenClaims(token: string | null): { sub?: string; sid?: string } | null {
+  try { return JSON.parse(atob((token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) } catch { return null }
+}
+
+// "Remove from this device" in Manage accounts. Forgetting alone would leave the
+// token valid wherever a copy of it survives, so its session is signed out on
+// the server too, with that account's own token. Best effort: offline, the
+// account still goes from this device, and its session can be signed out later
+// from that account's Security page. Push needs nothing here: this phone's push
+// token belongs to whichever account is active (push.js saveDeviceToken), never
+// to an inactive one.
+export async function removeAccount(id: string) {
+  const token = accountToken(id)
+  forgetAccount(id)
+  const sid = tokenClaims(token)?.sid
+  if (!token || !sid) return
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 8000)
+  try {
+    await fetch(`${API_BASE}/api/auth/sessions/${encodeURIComponent(sid)}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal })
+  } catch { /* offline or already signed out */ } finally { clearTimeout(timer) }
+}
 
 export const accountToken = (id: string) => read().find((a) => a.id === id)?.token || null
 

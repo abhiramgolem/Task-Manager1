@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { api, setToken, getToken, User, ApiError } from './api'
 import { registerPush, unregisterPush } from './push'
-import { rememberAccount, forgetAccount, accountToken, savedAccounts, syncAccount } from './accounts'
+import { rememberAccount, forgetAccount, accountToken, savedAccounts, syncAccount, setAddingFrom, tokenClaims } from './accounts'
 
 interface SignupInput { company: string; name: string; email: string; password: string; personal?: boolean }
 interface AcceptInviteInput { token: string; name: string; password: string }
@@ -55,7 +55,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then((d) => { if (!live) return; setUser(d.user); cacheMe(d.user); syncAccount(d.user); registerPush() })
       .catch((e) => {
         if (!live) return
-        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { setToken(null); setUser(null); return }
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          // A dead token leaves the switcher too: the sign-in screen lists the
+          // accounts kept here, and tapping one that only bounces back to
+          // sign-in would be a trap.
+          const sub = tokenClaims(getToken())?.sub
+          if (sub) forgetAccount(sub)
+          setToken(null); setUser(null); return
+        }
         const cached = cachedMe()
         if (cached) setUser((u) => u || cached)
         setTimeout(() => { if (live) attempt() }, delay)
@@ -70,7 +77,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // the user on every sign-in — which on a phone meant a popup over the tab bar
   // after every login, however many times they had pressed "Got it". Once
   // dismissed it now stays dismissed.
-  const resetPerLoginUi = () => {}
+  // A finished sign-in also ends an "Add another account" (see addAccount).
+  const resetPerLoginUi = () => { setAddingFrom(null) }
 
   const login = async (email: string, password: string) => {
     const d = await api.post('/auth/login', { email, password })
@@ -146,15 +154,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = accountToken(userId)
     if (!token) return
     unregisterPush()
+    setAddingFrom(null)
     setToken(token)
     window.location.href = '/'
   }
 
   // Keep every saved account, clear only the active token, and land on sign-in.
-  // The account just left stays in the switcher, so this is reversible without a
+  // The account just left stays in the switcher, and the sign-in screen offers
+  // the way back to it (pages/Login.tsx), so this is reversible without a
   // password even if the new sign-in is abandoned.
   const addAccount = () => {
     unregisterPush()
+    const left = getToken()
+    if (user && left) rememberAccount(user, left)   // a sign-in older than the switcher was never saved
+    setAddingFrom(user?.id || null)
     setToken(null)
     window.location.href = '/login'
   }

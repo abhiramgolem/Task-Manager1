@@ -146,9 +146,16 @@ function segmentItems(where = '', params = []) {
   }))
 }
 
+// A message can be 65,536 characters (routes/chat.js MAX_MESSAGE_CHARS), and one
+// text over the embedding model's limit (OpenAI's 8191 tokens; Telugu can take
+// ~3 per character) fails its whole batch, on every sync. The opening 2000
+// characters say what a message is about; cut in SQL so a page of long ones is
+// never read whole into this thread.
+const CHAT_EMBED_CHARS = 2000
+
 function chatItems(where = '', params = []) {
   return db.prepare(`
-    SELECT id, org_id, conversation_id, body FROM chat_messages
+    SELECT id, org_id, conversation_id, substr(body, 1, ${CHAT_EMBED_CHARS}) AS body FROM chat_messages
     WHERE deleted_for_all = 0 AND body IS NOT NULL AND length(trim(body)) > 0 ${where}
   `).all(...params).map((c) => ({
     source_type: 'chat', source_id: c.id, org_id: c.org_id,

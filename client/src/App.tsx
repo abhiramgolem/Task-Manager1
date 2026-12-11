@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from './auth'
-import { confirmLogout } from './lib/confirm'
-import { savedAccounts, SavedAccount } from './accounts'
-import { runBackHandlers } from './back'
+import { confirmDialog, confirmLogout } from './lib/confirm'
+import { savedAccounts, SavedAccount, removeAccount } from './accounts'
+import { runBackHandlers, pushBackHandler } from './back'
 import { setPushNavigator } from './push'
 import { startShareTarget, onShare, hasShare } from './lib/shareTarget'
 import { startUpdateCheck } from './lib/appUpdate'
@@ -121,9 +121,13 @@ function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, switchTo, addAccount } = useAuth()
   // Everyone signed in on this device except whoever is active.
   const otherAccounts = savedAccounts().filter((a) => a.id !== user?.id)
-  const [switcherOpen, setSwitcherOpen] = useState(false)
+  // The accounts sheet (switch, add, Manage > Remove), from the phone drawer's
+  // Switch accounts and from Profile.
+  const [switcher, setSwitcher] = useState(false)
+  // Removing an account changes localStorage, not state: this re-reads it.
+  const [, setAccountsSeen] = useState(0)
   // Nothing to choose between on the first run — go straight to signing in.
-  const openSwitcher = () => { if (otherAccounts.length === 0) addAccount(); else setSwitcherOpen(true) }
+  const openSwitcher = () => { if (otherAccounts.length === 0) addAccount(); else setSwitcher(true) }
   const [showProfile, setShowProfile] = useState(false)
   // The sidebar's "More" list. `profileSection` is which settings screen a click
   // asked for, so the modal can open straight onto it instead of showing its own
@@ -397,16 +401,15 @@ function Layout({ children }: { children: React.ReactNode }) {
       </nav>
       {/* The section is cleared on close, so opening from the avatar next time
           lands on the menu rather than wherever the sidebar last sent you. */}
-      {switcherOpen && (
+      {switcher && (
         <AccountSwitcher
-          accounts={otherAccounts}
-          onPick={(id) => switchTo(id)}
-          onAdd={addAccount}
-          onClose={() => setSwitcherOpen(false)}
+          onClose={() => setSwitcher(false)}
+          onChange={() => setAccountsSeen((n) => n + 1)}
         />
       )}
       {showProfile && (
         <ProfileModal
+          onAccounts={() => { setShowProfile(false); setProfileSection(undefined); openSwitcher() }}
           initialSection={profileSection}
           onClose={() => { setShowProfile(false); setProfileSection(undefined) }}
           onFeedback={() => { setShowProfile(false); setProfileSection(undefined); setShowFeedback(true) }}
@@ -715,48 +718,116 @@ export default function App() {
   )
 }
 
-// The account chooser behind "Switch accounts".
+// The accounts sheet behind "Switch accounts" (and Profile → Manage accounts).
+//
+// The account in use on top, the others to switch to, Add another account, and
+// "Manage accounts on this device", which turns the rows into Remove buttons
+// (Log out for the one in use). Before it, an account could only leave the
+// device by switching to it and logging out. The user picked this layout from
+// screenshots (Dec 2026). A bottom sheet on phones, a dialog on wide screens.
 //
 // Deliberately a sheet even when there is only one other account, rather than an
 // instant switch. An instant switch reads better for exactly two accounts and then
 // traps you: tapping it from either side only ever bounces between the pair, and
 // there is no way left to add a third. The sheet costs one tap and keeps the door
 // open — with three accounts it lists three, with four, four.
-function AccountSwitcher({ accounts, onPick, onAdd, onClose }: {
-  accounts: SavedAccount[]
-  onPick: (id: string) => void
-  onAdd: () => void
+function AccountSwitcher({ onClose, onChange }: {
   onClose: () => void
+  /** Called after an account is removed, so the page re-reads the list. */
+  onChange: () => void
 }) {
+  const { user, switchTo, addAccount, logout } = useAuth()
+  const [others, setOthers] = useState(() => savedAccounts().filter((a) => a.id !== user?.id))
+  const [manage, setManage] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
   useEscape(onClose)
+  const closeRef = useRef(onClose)
+  useEffect(() => { closeRef.current = onClose }, [onClose])
+  useEffect(() => pushBackHandler(() => { closeRef.current(); return true }), [])
+
+  const remove = async (a: SavedAccount) => {
+    const ok = await confirmDialog({
+      title: `Remove ${a.name}?`,
+      message: `${a.name} will be signed out of this device. To use it here again you will need its password.`,
+      confirmText: 'Remove',
+      danger: true,
+    })
+    if (!ok) return
+    setRemoving(a.id)
+    await removeAccount(a.id)
+    setRemoving(null)
+    setOthers(savedAccounts().filter((x) => x.id !== user?.id))
+    onChange()
+    toast.success(`${a.name} removed from this device`)
+  }
+  const signOut = async () => { if (await confirmLogout(others[0]?.name)) { onClose(); logout() } }
+
+  const face = (a: { id: string; name: string; avatar_color?: string; avatar_file?: string | null }) => (
+    <Avatar name={a.name} color={a.avatar_color} size={38} src={a.avatar_file ? userAvatarUrl(a.id, a.avatar_file) : undefined} />
+  )
+  const meta = (a: { name: string; email: string }) => (
+    <span className="acct-switch-meta">
+      <span className="acct-switch-name">{a.name}</span>
+      <span className="muted acct-switch-mail">{a.email}</span>
+    </span>
+  )
   return (
-    <div className="modal-center" onClick={onClose}>
-      <div className="modal acct-switch" role="dialog" aria-modal="true" aria-label="Switch accounts"
+    <div className="modal-center acct-center" onClick={onClose}>
+      <div className="modal acct-switch" role="dialog" aria-modal="true" aria-label={manage ? 'Manage accounts' : 'Accounts'}
         onClick={(e) => e.stopPropagation()}>
-        <div className="card-head spread">
-          <h3 style={{ fontSize: 16 }}>Switch accounts</h3>
+        <div className="acct-grab" aria-hidden="true" />
+        <div className="acct-head">
+          <h3>{manage ? 'Manage accounts' : 'Accounts'}</h3>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div className="card-pad" style={{ display: 'grid', gap: 6 }}>
-          {accounts.map((a) => (
-            <button key={a.id} className="acct-switch-row" onClick={() => onPick(a.id)}>
-              <Avatar name={a.name} color={a.avatar_color} size={34}
-                src={a.avatar_file ? userAvatarUrl(a.id, a.avatar_file) : undefined} />
-              <span className="acct-switch-meta">
-                <span className="acct-switch-name">{a.name}</span>
-                <span className="muted acct-switch-mail">{a.email}</span>
-              </span>
+        <div className="acct-body">
+          {user && (
+            <div className="acct-row acct-row-cur">
+              {face(user as any)}
+              {meta(user)}
+              {manage
+                ? <button className="acct-remove" onClick={signOut}>Log out</button>
+                : <span className="acct-on"><Ic name="check" size={13} /> Using now</span>}
+            </div>
+          )}
+          {!manage && others.length > 0 && <div className="acct-label">Switch to</div>}
+          {others.map((a) => manage ? (
+            <div key={a.id} className="acct-row">
+              {face(a)}
+              {meta(a)}
+              <button className="acct-remove" disabled={removing === a.id} onClick={() => remove(a)}>
+                {removing === a.id ? <span className="spinner" /> : 'Remove'}
+              </button>
+            </div>
+          ) : (
+            <button key={a.id} className="acct-row acct-row-btn" onClick={() => switchTo(a.id)}>
+              {face(a)}
+              {meta(a)}
               <span className="acct-switch-chev">›</span>
             </button>
           ))}
-          <button className="acct-switch-row acct-switch-add" onClick={onAdd}>
-            <span className="acct-switch-plus"><Ic name="plus" size={17} /></span>
-            <span className="acct-switch-meta">
-              <span className="acct-switch-name">Add another account</span>
-              <span className="muted acct-switch-mail">Stay signed in here and sign in as someone else</span>
-            </span>
-            <span className="acct-switch-chev">›</span>
-          </button>
+          {manage ? (
+            <>
+              <p className="acct-note">Removing signs that account out of this device. To use it here again you will need its password.</p>
+              <button className="btn btn-primary acct-done" onClick={() => setManage(false)}>Done</button>
+            </>
+          ) : (
+            <>
+              <button className="acct-row acct-row-btn acct-add" onClick={addAccount}>
+                <span className="acct-switch-plus"><Ic name="plus" size={17} /></span>
+                <span className="acct-switch-name">Add another account</span>
+              </button>
+              {others.length > 0 && (
+                <>
+                  <div className="acct-sep" />
+                  <button className="acct-row acct-row-btn" onClick={() => setManage(true)}>
+                    <span className="acct-gear"><Ic name="user" size={17} /></span>
+                    <span className="acct-switch-name">Manage accounts on this device</span>
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

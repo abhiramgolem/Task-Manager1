@@ -33,7 +33,7 @@ export interface MeetingCard { id: string; title: string; summary: string; engin
 export interface PollOption { text: string; voters: string[] }
 export interface Poll { multi: boolean; options: PollOption[] }
 export interface TaskRef {
-  id: string; title?: string; status?: string; priority?: string; due_date?: string | null
+  id: string; title?: string; description?: string | null; status?: string; priority?: string; due_date?: string | null
   assignee_id?: string | null; assignee_name?: string | null; assignee_color?: string | null; assignee_avatar?: string | null
   deleted?: boolean
 }

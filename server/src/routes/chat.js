@@ -185,9 +185,29 @@ function systemText(meta, viewerId) {
   }
 }
 
+// The longest message or caption, WhatsApp's 65,536 characters. It was 4000
+// until Dec 2026, and a pasted report longer than that failed to send at all
+// ("Message too long", left as a failed bubble on the phone). Whatever copies a
+// message somewhere else clips its own copy: a push (clipForPush), a reply quote
+// and the chat list (PREVIEW_MAX), the search index (ragIndex.js chatItems).
+const MAX_MESSAGE_CHARS = 65536
+// A reply quote and a chat list row show a line or two. Without the clip every
+// reply to a long message, and every read of the list while one is a chat's
+// last message, would carry the whole of it again.
+const PREVIEW_MAX = 600
+function clipText(text, max) {
+  if (text.length <= max) return text
+  let cut = max
+  // Never split an emoji's surrogate pair: half of one is an invalid string.
+  const c = text.charCodeAt(cut - 1)
+  if (c >= 0xd800 && c <= 0xdbff) cut--
+  return text.slice(0, cut) + '…'
+}
+
 // One-line preview of a message for reply quotes / conversation lists, in
 // WhatsApp's words ("📷 Photo", "🎤 Voice message"). viewerId only changes
 // whose voice a group event is told in, and "You deleted this message".
+// Not clipped: the chat export reads whole messages through it.
 function snippet(row, viewerId = null) {
   if (!row) return ''
   if (row.deleted_for_all) return row.sender_id === viewerId ? 'You deleted this message' : 'This message was deleted'
@@ -335,10 +355,13 @@ function pollOf(messageId) {
 // A task assigned from the chat, read live from the tasks table so the card
 // shows where the work is NOW (In Progress, Done) rather than how it began. A
 // task deleted since leaves a card that says so instead of a broken link.
+// The notes come too: a task made from a message gets a short title and keeps
+// the message itself as its description, so a card with the title alone left
+// the group unable to read what was asked without opening the task.
 function taskCard(taskId) {
   if (!taskId) return null
   const t = db.prepare(`
-    SELECT t.id, t.title, t.status, t.priority, t.due_date, t.assignee_id,
+    SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date, t.assignee_id,
            u.name AS assignee_name, u.avatar_color AS assignee_color, u.avatar_file AS assignee_avatar
     FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id WHERE t.id=?`).get(taskId)
   return t || { id: taskId, deleted: true }
@@ -362,7 +385,7 @@ export function shapeMessage(row, viewerId, ctx = {}) {
       const elsewhere = rep.conversation_id !== row.conversation_id
       const from = elsewhere ? db.prepare('SELECT type, name FROM chat_conversations WHERE id=?').get(rep.conversation_id) : null
       replyPreview = {
-        id: rep.id, sender_id: rep.sender_id, sender_name: nameOf(rep.sender_id), text: snippet(rep, viewerId),
+        id: rep.id, sender_id: rep.sender_id, sender_name: nameOf(rep.sender_id), text: clipText(snippet(rep, viewerId), PREVIEW_MAX),
         image: !rep.deleted_for_all && !!rep.file_stored && (rep.file_type || '').startsWith('image/'),
         conversation_id: rep.conversation_id,
         from: from && from.type === 'group' ? (from.name || 'Group') : null,
@@ -471,12 +494,29 @@ function findOrCreateDirect(orgId, a, b) {
   return cid
 }
 
+// A reaction newer than the chat's last message is its last line, as WhatsApp
+// shows it: "Reacted 👍 to: "…"" to the author of the message ("Ravi reacted" in
+// a group), "You reacted 👍 to: "…"" to whoever reacted. It moves the chat up
+// but adds nothing to unread. The next message replaces it, and taking the
+// reaction back clears it (the reaction route), so the last message shows again.
+function reactionLine(raw, last, convId, viewerId, isGroup, parts) {
+  let r = null
+  try { r = raw ? JSON.parse(raw) : null } catch { return null }
+  if (!r?.msg || !r.at || (last && !(tsMs(r.at) > tsMs(last.created_at)))) return null
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(r.msg)
+  if (!m || m.deleted_for_all || m.conversation_id !== convId) return null
+  if (db.prepare('SELECT 1 FROM chat_message_hidden WHERE message_id=? AND user_id=?').get(m.id, viewerId)) return null
+  const who = r.by === viewerId ? 'You reacted'
+    : isGroup ? `${(parts.find((p) => p.id === r.by)?.name || 'Someone').split(' ')[0]} reacted` : 'Reacted'
+  return { at: r.at, text: `${who} ${r.emoji} to: "${clipText(snippet(m, viewerId), 60)}"` }
+}
+
 // Build the client-facing summary of one conversation for the list view.
 function summarizeConvo(conv, viewerId) {
   const parts = db.prepare(`
     SELECT u.id, u.name, u.avatar_color, u.avatar_file, u.role, u.last_seen, u.status_text, u.status_emoji, u.dnd_until, p.role AS member_role
     FROM chat_participants p JOIN users u ON u.id=p.user_id WHERE p.conversation_id=?`).all(conv.id)
-  const me = db.prepare('SELECT last_read_at, muted, pinned, muted_until, archived, marked_unread, removed_at FROM chat_participants WHERE conversation_id=? AND user_id=?').get(conv.id, viewerId)
+  const me = db.prepare('SELECT last_read_at, muted, pinned, muted_until, archived, marked_unread, removed_at, react_preview FROM chat_participants WHERE conversation_id=? AND user_id=?').get(conv.id, viewerId)
   const last = db.prepare(`
     SELECT * FROM chat_messages WHERE conversation_id=?
       AND id NOT IN (SELECT message_id FROM chat_message_hidden WHERE user_id=?)
@@ -501,6 +541,7 @@ function summarizeConvo(conv, viewerId) {
   const rc = lastMine ? receiptCtx(conv.id, viewerId) : null
   const lastSeen = !!rc && rc.othersMinRead !== null && rc.othersMinRead >= last.created_at
   const lastDelivered = lastSeen || (!!rc && rc.othersMinDelivered !== null && rc.othersMinDelivered >= last.created_at)
+  const react = reactionLine(me?.react_preview, last, conv.id, viewerId, isGroup, parts)
   return {
     id: conv.id,
     type: conv.type,
@@ -524,13 +565,14 @@ function summarizeConvo(conv, viewerId) {
     marked_unread: !!me?.marked_unread,
     // Deleted from my list, and nothing newer has arrived since.
     removed: !!me?.removed_at && (!last || last.created_at <= me.removed_at),
-    last_message: last ? snippet(last, viewerId) : null,
-    last_kind: last ? (last.kind || (last.call_id ? 'call' : last.meeting_id ? 'meeting' : null)) : null,
-    last_sender_name: lastSender ? lastSender.name : null,
-    last_from_me: last ? last.sender_id === viewerId && last.kind !== 'system' : false,
-    last_seen: lastSeen,
-    last_delivered: lastDelivered,
-    last_at: last?.created_at || conv.updated_at,
+    // A reaction line names its own author and has no ticks (reactionLine).
+    last_message: react ? react.text : last ? clipText(snippet(last, viewerId), PREVIEW_MAX) : null,
+    last_kind: react ? 'reaction' : last ? (last.kind || (last.call_id ? 'call' : last.meeting_id ? 'meeting' : null)) : null,
+    last_sender_name: react ? null : lastSender ? lastSender.name : null,
+    last_from_me: react ? false : last ? last.sender_id === viewerId && last.kind !== 'system' : false,
+    last_seen: !react && lastSeen,
+    last_delivered: !react && lastDelivered,
+    last_at: react ? react.at : last?.created_at || conv.updated_at,
     unread,
   }
 }
@@ -813,7 +855,7 @@ r.post('/conversations/:id/notif-action', (req, res) => {
   } else if (action === 'reply') {
     const body = String(req.body?.text || '').trim()
     if (!body) return res.status(400).json({ error: 'Message body required' })
-    if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+    if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
     if (!canPost(conv, uid)) return res.status(403).json({ error: ADMINS_ONLY })
     // Answering from the tray means the chat was read, as in WhatsApp.
     readConversation(convId, uid)
@@ -1236,14 +1278,7 @@ r.delete('/conversations/:id/members/:userId', (req, res) => {
 // a JS character is at most 3 bytes of UTF-8 (an emoji is two characters, 4
 // bytes), so 600 characters stay under 1.8 KB with room for the rest of it.
 const PUSH_TEXT_MAX = 600
-function clipForPush(text) {
-  if (text.length <= PUSH_TEXT_MAX) return text
-  let cut = PUSH_TEXT_MAX
-  // Never split an emoji's surrogate pair: half of one is an invalid string.
-  const c = text.charCodeAt(cut - 1)
-  if (c >= 0xd800 && c <= 0xdbff) cut--
-  return text.slice(0, cut) + '…'
-}
+const clipForPush = (text) => clipText(text, PUSH_TEXT_MAX)
 export function deliver(conv, msgRow, sender, mentioned = []) {
   touchConvo(conv.id)
   const others = participantsOf(conv.id).filter((u) => u !== sender.id)
@@ -1390,7 +1425,7 @@ r.post('/conversations/:id/messages', (req, res) => {
     meta = { user_id: u.id }
     body = u.name
   } else if (!body) return res.status(400).json({ error: 'Message body required' })
-  if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+  if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
   const replyTo = resolveReply(req.body?.replyTo, conv, me.id)
   const mid = id('msg')
   const ts = now()
@@ -1426,7 +1461,7 @@ r.post('/conversations/:id/upload', receiveChatFile, (req, res) => {
   if (dup) { cleanup(); return res.status(200).json(shapeMessage(dup, me.id, receiptCtx(conv.id, me.id))) }
   // A form sends its text with CRLF line breaks; stored as the JSON route
   // stores a message, with LF, or a multi-line caption reads differently.
-  const caption = String(req.body?.body || '').replace(/\r\n?/g, '\n').trim().slice(0, 4000)
+  const caption = String(req.body?.body || '').replace(/\r\n?/g, '\n').trim().slice(0, MAX_MESSAGE_CHARS)
   const replyTo = resolveReply(req.body?.replyTo, conv, me.id)
   // Older apps send none and fall back to grouping by time on the client.
   const albumId = clientIdOf(req.body?.album_id)
@@ -1472,7 +1507,7 @@ r.patch('/message/:id', (req, res) => {
   if (Date.now() - Date.parse(m.created_at) > EDIT_WINDOW_MS) return res.status(400).json({ error: 'Messages can only be edited within 15 minutes of sending' })
   const body = String(req.body?.body || '').trim()
   if (!body && !m.file_stored) return res.status(400).json({ error: 'Body required' })
-  if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+  if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
   if (body === (m.body || '')) return res.json({ ok: true, body, edited_at: m.edited_at || null, mentions: mentionsByMessage([m.id])[m.id] || [] })
   const ts = now()
   db.prepare('UPDATE chat_messages SET body=?, edited_at=? WHERE id=?').run(body, ts, m.id)
@@ -1580,7 +1615,17 @@ r.post('/message/:id/reactions', (req, res) => {
   db.prepare('DELETE FROM chat_reactions WHERE message_id=? AND user_id=?').run(m.id, me.id)
   const added = !existing || existing.emoji !== emoji
   if (added) {
-    db.prepare('INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?,?,?,?)').run(m.id, me.id, emoji, now())
+    const at = now()
+    db.prepare('INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?,?,?,?)').run(m.id, me.id, emoji, at)
+    // The chat list's "Reacted 👍 to: …" line (reactionLine), for the author
+    // of the message and for whoever reacted; nobody else in a group sees it.
+    const line = JSON.stringify({ at, msg: m.id, by: me.id, emoji })
+    const setLine = db.prepare('UPDATE chat_participants SET react_preview=? WHERE conversation_id=? AND user_id=?')
+    for (const uid of new Set([m.sender_id, me.id])) setLine.run(line, m.conversation_id, uid)
+  } else {
+    // Taken back: if it was the line either of them sees, the last message is again.
+    db.prepare(`UPDATE chat_participants SET react_preview=NULL WHERE conversation_id=? AND user_id IN (?,?)
+      AND json_extract(react_preview, '$.msg')=? AND json_extract(react_preview, '$.by')=?`).run(m.conversation_id, m.sender_id, me.id, m.id, me.id)
   }
   const reactions = db.prepare('SELECT user_id, emoji FROM chat_reactions WHERE message_id=?').all(m.id)
   pushToConversation(m.conversation_id, { type: 'reaction', conversationId: m.conversation_id, id: m.id, reactions })
@@ -2897,7 +2942,7 @@ function visibleFiles(convId, viewerId) {
 
 // The links in one message: exactly what the thread makes clickable (linksIn,
 // shared with /links below), as {url, domain}. A link is only as bounded as the
-// 4000-character message it came in, and a page of them carries up to 200, so
+// message it came in (up to MAX_MESSAGE_CHARS), and a page of them carries up to 200, so
 // each is cut to the conventional 2048 of a usable URL and DNS's 253 of a
 // hostname. The cut is lossy; the message itself still holds the whole URL.
 const MAX_LINK_URL = 2048
@@ -3603,7 +3648,7 @@ export function postFileAs(conv, sender, { buffer, name, type, caption = '' }) {
   const mid = id('msg')
   db.prepare(`INSERT INTO chat_messages (id, org_id, conversation_id, sender_id, recipient_id, body, file_name, file_stored, file_type, file_size, read, created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`)
-    .run(mid, conv.org_id, conv.id, sender.id, '', String(caption).slice(0, 4000), name, stored, type, buffer.length, now())
+    .run(mid, conv.org_id, conv.id, sender.id, '', String(caption).slice(0, MAX_MESSAGE_CHARS), name, stored, type, buffer.length, now())
   const row = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(mid)
   deliver(conv, row, sender, [])
   return row

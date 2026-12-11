@@ -229,8 +229,11 @@ label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; 
    stay the one obviously-primary action in the row. The confirm dialog's solid
    red .btn-danger-solid is no secondary button either: at 0,3,0 this rule beat
    its 0,1,0 and painted "Delete" like "Cancel". It joins .btn-danger in one
-   :not() list, which keeps the specificity every other button resolves at. */
-.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid),
+   :not() list, which keeps the specificity every other button resolves at.
+   The meeting recorder's green Start / red Stop (.btn-rec-start, .btn-rec-stop)
+   are in that list for the same reason: this tint painted both orange, and the
+   colour is how people read the meeting's state without reading the label. */
+.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid, .btn-rec-start, .btn-rec-stop),
 .toolbar select,
 .toolbar-filters select,
 .act-bar select {
@@ -238,7 +241,7 @@ label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; 
   border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   color: color-mix(in srgb, var(--primary) 55%, var(--text));
 }
-.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid):hover,
+.btn:not(.btn-primary):not(.btn-danger, .btn-danger-solid, .btn-rec-start, .btn-rec-stop):hover,
 .toolbar select:hover,
 .toolbar-filters select:hover,
 .act-bar select:hover {
@@ -1779,6 +1782,12 @@ tbody tr:hover { background: var(--n-50); }
 .google-btn { width: 100%; margin-top: var(--s-2); justify-content: center; gap: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); font-weight: 700; }
 .google-btn:hover:not(:disabled) { background: var(--n-50); border-color: var(--n-300); }
 .google-btn:disabled { opacity: .6; }
+/* Sign-in with accounts still on this device (pages/Login.tsx): the way back to
+   the one "Add another account" left, and the others to continue as. */
+.auth-back { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; background: none; border: none;
+  padding: 4px 0; margin-bottom: 6px; color: var(--primary); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.auth-saved { display: grid; gap: 6px; margin-top: var(--s-4); }
+.auth-saved-label { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 
 /* ---- modal / drawer ---- */
 .overlay { position: fixed; inset: 0; background: rgba(16,24,40,.45); z-index: 50; display: flex; justify-content: flex-end; }
@@ -1796,6 +1805,30 @@ tbody tr:hover { background: var(--n-50); }
 @media (min-width: 721px) {
   .drawer { padding-bottom: 104px; }
 }
+/* The top bar (title, Edit, Delete, ✕) stays put while the task scrolls under
+   it. It used to scroll away with everything else, so after reading a long task
+   and its comments you had to scroll all the way back up to close it. Docked
+   pane too: same content, same problem. */
+.drawer > .card-head:first-child { position: sticky; top: 0; z-index: 5; background: var(--surface); }
+/* Phones: the task opens as a bottom sheet over most of the screen instead of
+   a panel covering all of it, so the list it came from stays in view above.
+   Tap there, ✕, Back, or drag the top bar down (TaskDrawer) to close. The user
+   picked this from screenshots of three layouts, Dec 2026. */
+@media (max-width: 720px) {
+  .overlay { align-items: flex-end; }
+  .overlay > .drawer { width: 100%; max-width: none; height: 88vh; height: 88dvh; border-radius: 18px 18px 0 0;
+    animation: sheetUp .22s ease; padding-bottom: env(safe-area-inset-bottom); }
+  /* useDialog focuses the sheet itself while its content is still loading, and
+     the keyboard focus ring rule ([tabindex]:focus-visible) would square its
+     rounded top off to 8px and draw an orange line round the whole sheet
+     (seen when a task opens from a notification link). */
+  .overlay > .drawer:focus-visible { border-radius: 18px 18px 0 0; outline: none; }
+  .overlay > .drawer > .card-head:first-child { padding-top: 22px; border-radius: 18px 18px 0 0; touch-action: none; }
+  .overlay > .drawer > .card-head:first-child::before { content: ''; position: absolute; top: 8px; left: 50%;
+    width: 42px; height: 5px; border-radius: 3px; background: var(--n-300); transform: translateX(-50%); }
+}
+@keyframes sheetUp { from { transform: translateY(48px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .overlay > .drawer { animation: none; } }
 
 /* Task-details drawer — template field-row layout. */
 .dr-headtitle { font-weight: 800; font-size: 16px; color: var(--text); }
@@ -2874,6 +2907,11 @@ body.is-split-view .tasks-page { flex: 1; min-height: 0; }
    different person's copy of the app. */
 .pf-nav-accounts { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
 .pf-nav-accounts-label { font-size: 10.5px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding: 4px 10px 2px; }
+/* Up to three of the other accounts' faces, overlapped, on the one row that
+   opens the accounts sheet. The ring in the surface colour keeps each edge. */
+.pf-nav-faces { display: flex; flex: none; min-width: 32px; }
+.pf-nav-faces > .avatar { box-shadow: 0 0 0 2px var(--surface); }
+.pf-nav-faces > .avatar + .avatar { margin-left: -8px; }
 
 .pf-nav-logout .pf-nav-label { color: #b91c1c; }
 .pf-nav-logout .pf-nav-ic { background: #fef2f2; color: #b91c1c; }
@@ -4246,6 +4284,37 @@ body:has(.call-stage.max) .confirm-center { z-index: 1460; }
 .acct-switch-plus { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
   background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary); flex-shrink: 0; }
 .acct-switch-add { border-style: dashed; }
+/* The sheet (Dec 2026 redesign): the account in use on top with a green
+   "Using now", the others to switch to, Add, and Manage → Remove buttons. A
+   bottom sheet on phones, in thumb reach; a dialog on wide screens. */
+.acct-switch { padding: 8px 16px 18px; }
+.acct-grab { display: none; }
+.acct-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 2px 10px; }
+.acct-head h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.acct-body { display: grid; gap: 4px; }
+.acct-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border-radius: 12px; text-align: left;
+  color: var(--text); font: inherit; background: none; border: 1px solid transparent; }
+.acct-row-btn { cursor: pointer; transition: background .15s; }
+.acct-row-btn:hover { background: var(--n-50); }
+.acct-row-cur { background: color-mix(in srgb, var(--success) 10%, var(--surface)); border-color: color-mix(in srgb, var(--success) 35%, var(--border)); }
+.acct-row .acct-switch-plus, .acct-gear { width: 38px; height: 38px; }
+.acct-gear { border-radius: 50%; display: grid; place-items: center; background: var(--n-100); color: var(--muted); flex-shrink: 0; }
+.acct-on { display: inline-flex; align-items: center; gap: 4px; color: var(--success-ink); font-weight: 700; font-size: 12px; white-space: nowrap; }
+.acct-label { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 12px 10px 2px; }
+.acct-add .acct-switch-name { color: var(--primary); }
+.acct-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+.acct-remove { flex-shrink: 0; color: var(--danger-ink); border: 1px solid var(--danger-border); background: transparent; border-radius: 999px;
+  padding: 6px 13px; font: inherit; font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.acct-remove:hover:not(:disabled) { background: var(--danger-bg); }
+.acct-note { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 8px 10px 0; }
+.acct-done { width: 100%; margin-top: 12px; }
+@media (max-width: 720px) {
+  .acct-center { place-items: end center; padding: 0; }
+  .acct-center .acct-switch { width: 100%; max-width: none; max-height: 85vh; border-radius: 20px 20px 0 0;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation: sheetUp .22s ease; }
+  .acct-grab { display: block; width: 42px; height: 5px; border-radius: 3px; background: var(--n-300); margin: 2px auto 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .acct-center .acct-switch { animation: none; } }
 
 
 /* Priority picker in a task row. appearance:none because the native caret is
@@ -4709,8 +4778,18 @@ button.reply-quote {
 .task-card-ic { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
 .task-card-kind { flex: 1; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
 .task-card-status { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border: 1px solid; border-radius: 999px; }
-.task-card-title { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* Not clamped any more: a title is at most 200 characters, and the card is now
+   meant to be read where it sits rather than opened to be read. */
+.task-card-title { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+/* The task's notes, usually the message it was made from. Folded past the
+   same length as a long message, by its own "Read more". */
+.task-card-notes { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The card sits on its own surface even inside my own coloured bubble, where
+   .read-more would otherwise turn white or the chat's link colour. */
+.bubble .task-card .read-more, .chat-layout .bubble.user .task-card .read-more { color: var(--primary); text-decoration: none; padding-top: 4px; }
+/* With notes to read, the card takes the room a long message would: wider on
+   a desktop, the whole message column on a phone (max-width holds it there). */
+.bubble.card-bubble:has(.task-card-notes) { width: 420px; }
 .task-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--muted); }
 .task-card-who { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-weight: 600; }
 .task-card-due { display: inline-flex; align-items: center; gap: 4px; }

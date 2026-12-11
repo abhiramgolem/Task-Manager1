@@ -177,7 +177,7 @@ export default function Meetings() {
   // voice agent should go on pressing.
   const startHere = isManager ? (
     <div className="row" style={{ gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-      <button className="btn btn-primary" onClick={() => setShowLive(true)}>● Start meeting</button>
+      <button className="btn btn-rec-start" onClick={() => setShowLive(true)}>● Start meeting</button>
       <button className="btn" onClick={() => setShowUpload(true)}>+ Upload meeting</button>
     </div>
   ) : undefined
@@ -201,7 +201,7 @@ export default function Meetings() {
         </div>
         {isManager && (
           <div className="row meetings-actions" style={{ gap: 8 }}>
-            <button data-va="meetings.startLive" className="btn btn-primary" onClick={() => setShowLive(true)}>● Start meeting</button>
+            <button data-va="meetings.startLive" className="btn btn-rec-start" onClick={() => setShowLive(true)}>● Start meeting</button>
             <button className="btn" onClick={() => setShowUpload(true)}>+ Upload meeting</button>
           </div>
         )}

@@ -1050,6 +1050,11 @@ export function initSchema() {
   // "Delete chat": the conversation leaves your list until a message newer
   // than this arrives, the way WhatsApp brings a deleted chat back.
   ensureColumn('chat_participants', 'removed_at', 'TEXT')
+  // The newest reaction this person should see as the chat's last line, as
+  // WhatsApp shows "Reacted 👍 to: …": one to their message, or their own.
+  // JSON {at, msg, by, emoji}, written by the reaction route, read by the chat
+  // list (routes/chat.js summarizeConvo) with no scan of chat_reactions.
+  ensureColumn('chat_participants', 'react_preview', 'TEXT')
   ensureColumn('chat_conversations', 'description', "TEXT DEFAULT ''")
   // Group setting "Send messages: only admins".
   ensureColumn('chat_conversations', 'admins_only', 'INTEGER DEFAULT 0')
