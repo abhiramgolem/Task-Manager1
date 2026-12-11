@@ -185,9 +185,29 @@ function systemText(meta, viewerId) {
   }
 }
 
+// The longest message or caption, WhatsApp's 65,536 characters. It was 4000
+// until Dec 2026, and a pasted report longer than that failed to send at all
+// ("Message too long", left as a failed bubble on the phone). Whatever copies a
+// message somewhere else clips its own copy: a push (clipForPush), a reply quote
+// and the chat list (PREVIEW_MAX), the search index (ragIndex.js chatItems).
+const MAX_MESSAGE_CHARS = 65536
+// A reply quote and a chat list row show a line or two. Without the clip every
+// reply to a long message, and every read of the list while one is a chat's
+// last message, would carry the whole of it again.
+const PREVIEW_MAX = 600
+function clipText(text, max) {
+  if (text.length <= max) return text
+  let cut = max
+  // Never split an emoji's surrogate pair: half of one is an invalid string.
+  const c = text.charCodeAt(cut - 1)
+  if (c >= 0xd800 && c <= 0xdbff) cut--
+  return text.slice(0, cut) + '…'
+}
+
 // One-line preview of a message for reply quotes / conversation lists, in
 // WhatsApp's words ("📷 Photo", "🎤 Voice message"). viewerId only changes
 // whose voice a group event is told in, and "You deleted this message".
+// Not clipped: the chat export reads whole messages through it.
 function snippet(row, viewerId = null) {
   if (!row) return ''
   if (row.deleted_for_all) return row.sender_id === viewerId ? 'You deleted this message' : 'This message was deleted'
@@ -362,7 +382,7 @@ export function shapeMessage(row, viewerId, ctx = {}) {
       const elsewhere = rep.conversation_id !== row.conversation_id
       const from = elsewhere ? db.prepare('SELECT type, name FROM chat_conversations WHERE id=?').get(rep.conversation_id) : null
       replyPreview = {
-        id: rep.id, sender_id: rep.sender_id, sender_name: nameOf(rep.sender_id), text: snippet(rep, viewerId),
+        id: rep.id, sender_id: rep.sender_id, sender_name: nameOf(rep.sender_id), text: clipText(snippet(rep, viewerId), PREVIEW_MAX),
         image: !rep.deleted_for_all && !!rep.file_stored && (rep.file_type || '').startsWith('image/'),
         conversation_id: rep.conversation_id,
         from: from && from.type === 'group' ? (from.name || 'Group') : null,
@@ -524,7 +544,7 @@ function summarizeConvo(conv, viewerId) {
     marked_unread: !!me?.marked_unread,
     // Deleted from my list, and nothing newer has arrived since.
     removed: !!me?.removed_at && (!last || last.created_at <= me.removed_at),
-    last_message: last ? snippet(last, viewerId) : null,
+    last_message: last ? clipText(snippet(last, viewerId), PREVIEW_MAX) : null,
     last_kind: last ? (last.kind || (last.call_id ? 'call' : last.meeting_id ? 'meeting' : null)) : null,
     last_sender_name: lastSender ? lastSender.name : null,
     last_from_me: last ? last.sender_id === viewerId && last.kind !== 'system' : false,
@@ -813,7 +833,7 @@ r.post('/conversations/:id/notif-action', (req, res) => {
   } else if (action === 'reply') {
     const body = String(req.body?.text || '').trim()
     if (!body) return res.status(400).json({ error: 'Message body required' })
-    if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+    if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
     if (!canPost(conv, uid)) return res.status(403).json({ error: ADMINS_ONLY })
     // Answering from the tray means the chat was read, as in WhatsApp.
     readConversation(convId, uid)
@@ -1236,14 +1256,7 @@ r.delete('/conversations/:id/members/:userId', (req, res) => {
 // a JS character is at most 3 bytes of UTF-8 (an emoji is two characters, 4
 // bytes), so 600 characters stay under 1.8 KB with room for the rest of it.
 const PUSH_TEXT_MAX = 600
-function clipForPush(text) {
-  if (text.length <= PUSH_TEXT_MAX) return text
-  let cut = PUSH_TEXT_MAX
-  // Never split an emoji's surrogate pair: half of one is an invalid string.
-  const c = text.charCodeAt(cut - 1)
-  if (c >= 0xd800 && c <= 0xdbff) cut--
-  return text.slice(0, cut) + '…'
-}
+const clipForPush = (text) => clipText(text, PUSH_TEXT_MAX)
 export function deliver(conv, msgRow, sender, mentioned = []) {
   touchConvo(conv.id)
   const others = participantsOf(conv.id).filter((u) => u !== sender.id)
@@ -1390,7 +1403,7 @@ r.post('/conversations/:id/messages', (req, res) => {
     meta = { user_id: u.id }
     body = u.name
   } else if (!body) return res.status(400).json({ error: 'Message body required' })
-  if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+  if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
   const replyTo = resolveReply(req.body?.replyTo, conv, me.id)
   const mid = id('msg')
   const ts = now()
@@ -1426,7 +1439,7 @@ r.post('/conversations/:id/upload', receiveChatFile, (req, res) => {
   if (dup) { cleanup(); return res.status(200).json(shapeMessage(dup, me.id, receiptCtx(conv.id, me.id))) }
   // A form sends its text with CRLF line breaks; stored as the JSON route
   // stores a message, with LF, or a multi-line caption reads differently.
-  const caption = String(req.body?.body || '').replace(/\r\n?/g, '\n').trim().slice(0, 4000)
+  const caption = String(req.body?.body || '').replace(/\r\n?/g, '\n').trim().slice(0, MAX_MESSAGE_CHARS)
   const replyTo = resolveReply(req.body?.replyTo, conv, me.id)
   // Older apps send none and fall back to grouping by time on the client.
   const albumId = clientIdOf(req.body?.album_id)
@@ -1472,7 +1485,7 @@ r.patch('/message/:id', (req, res) => {
   if (Date.now() - Date.parse(m.created_at) > EDIT_WINDOW_MS) return res.status(400).json({ error: 'Messages can only be edited within 15 minutes of sending' })
   const body = String(req.body?.body || '').trim()
   if (!body && !m.file_stored) return res.status(400).json({ error: 'Body required' })
-  if (body.length > 4000) return res.status(400).json({ error: 'Message too long' })
+  if (body.length > MAX_MESSAGE_CHARS) return res.status(400).json({ error: 'Message too long: keep it under 65,536 characters' })
   if (body === (m.body || '')) return res.json({ ok: true, body, edited_at: m.edited_at || null, mentions: mentionsByMessage([m.id])[m.id] || [] })
   const ts = now()
   db.prepare('UPDATE chat_messages SET body=?, edited_at=? WHERE id=?').run(body, ts, m.id)
@@ -2897,7 +2910,7 @@ function visibleFiles(convId, viewerId) {
 
 // The links in one message: exactly what the thread makes clickable (linksIn,
 // shared with /links below), as {url, domain}. A link is only as bounded as the
-// 4000-character message it came in, and a page of them carries up to 200, so
+// message it came in (up to MAX_MESSAGE_CHARS), and a page of them carries up to 200, so
 // each is cut to the conventional 2048 of a usable URL and DNS's 253 of a
 // hostname. The cut is lossy; the message itself still holds the whole URL.
 const MAX_LINK_URL = 2048
@@ -3603,7 +3616,7 @@ export function postFileAs(conv, sender, { buffer, name, type, caption = '' }) {
   const mid = id('msg')
   db.prepare(`INSERT INTO chat_messages (id, org_id, conversation_id, sender_id, recipient_id, body, file_name, file_stored, file_type, file_size, read, created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`)
-    .run(mid, conv.org_id, conv.id, sender.id, '', String(caption).slice(0, 4000), name, stored, type, buffer.length, now())
+    .run(mid, conv.org_id, conv.id, sender.id, '', String(caption).slice(0, MAX_MESSAGE_CHARS), name, stored, type, buffer.length, now())
   const row = db.prepare('SELECT * FROM chat_messages WHERE id=?').get(mid)
   deliver(conv, row, sender, [])
   return row
