@@ -121,12 +121,13 @@ function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, switchTo, addAccount } = useAuth()
   // Everyone signed in on this device except whoever is active.
   const otherAccounts = savedAccounts().filter((a) => a.id !== user?.id)
-  // The accounts sheet: null when closed, else which view it opens on.
-  const [switcher, setSwitcher] = useState<null | 'switch' | 'manage'>(null)
+  // The accounts sheet (switch, add, Manage > Remove), from the phone drawer's
+  // Switch accounts and from Profile.
+  const [switcher, setSwitcher] = useState(false)
   // Removing an account changes localStorage, not state: this re-reads it.
   const [, setAccountsSeen] = useState(0)
   // Nothing to choose between on the first run — go straight to signing in.
-  const openSwitcher = () => { if (otherAccounts.length === 0) addAccount(); else setSwitcher('switch') }
+  const openSwitcher = () => { if (otherAccounts.length === 0) addAccount(); else setSwitcher(true) }
   const [showProfile, setShowProfile] = useState(false)
   // The sidebar's "More" list. `profileSection` is which settings screen a click
   // asked for, so the modal can open straight onto it instead of showing its own
@@ -402,14 +403,13 @@ function Layout({ children }: { children: React.ReactNode }) {
           lands on the menu rather than wherever the sidebar last sent you. */}
       {switcher && (
         <AccountSwitcher
-          manageFirst={switcher === 'manage'}
-          onClose={() => setSwitcher(null)}
+          onClose={() => setSwitcher(false)}
           onChange={() => setAccountsSeen((n) => n + 1)}
         />
       )}
       {showProfile && (
         <ProfileModal
-          onManageAccounts={() => { setShowProfile(false); setProfileSection(undefined); setSwitcher('manage') }}
+          onAccounts={() => { setShowProfile(false); setProfileSection(undefined); openSwitcher() }}
           initialSection={profileSection}
           onClose={() => { setShowProfile(false); setProfileSection(undefined) }}
           onFeedback={() => { setShowProfile(false); setProfileSection(undefined); setShowFeedback(true) }}
@@ -731,15 +731,14 @@ export default function App() {
 // traps you: tapping it from either side only ever bounces between the pair, and
 // there is no way left to add a third. The sheet costs one tap and keeps the door
 // open — with three accounts it lists three, with four, four.
-function AccountSwitcher({ manageFirst = false, onClose, onChange }: {
-  manageFirst?: boolean
+function AccountSwitcher({ onClose, onChange }: {
   onClose: () => void
   /** Called after an account is removed, so the page re-reads the list. */
   onChange: () => void
 }) {
   const { user, switchTo, addAccount, logout } = useAuth()
   const [others, setOthers] = useState(() => savedAccounts().filter((a) => a.id !== user?.id))
-  const [manage, setManage] = useState(manageFirst)
+  const [manage, setManage] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
   useEscape(onClose)
   const closeRef = useRef(onClose)

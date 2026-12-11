@@ -57,8 +57,8 @@ const when = (raw?: string) => {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function ProfileModal({ onClose, onFeedback, onManageAccounts, initialSection }: { onClose: () => void; onFeedback?: () => void; onManageAccounts?: () => void; initialSection?: SectionId }) {
-  const { user, refresh, logout, switchTo, addAccount } = useAuth()
+export default function ProfileModal({ onClose, onFeedback, onAccounts, initialSection }: { onClose: () => void; onFeedback?: () => void; onAccounts: () => void; initialSection?: SectionId }) {
+  const { user, refresh, logout, addAccount } = useAuth()
   // Everyone signed in on this device except whoever is active right now.
   const others = savedAccounts().filter((a) => a.id !== user?.id)
   useEscape(onClose)
@@ -434,44 +434,41 @@ export default function ProfileModal({ onClose, onFeedback, onManageAccounts, in
             {/* Accounts already signed in on this device. Shown above Log out
                 because "I want to be someone else" is usually what is meant when
                 someone reaches for logging out — offering the cheaper action first
-                saves a password. */}
-            {others.length > 0 && (
+                saves a password.
+
+                One row that opens the accounts sheet (App.tsx AccountSwitcher:
+                switch, add, Manage > Remove), not every account listed here: with
+                six accounts the list pushed Log out off the screen and was a
+                second, weaker copy of the sheet. Picked from screenshots, Dec 2026. */}
+            {others.length > 0 ? (
               <div className="pf-nav-accounts">
-                <div className="pf-nav-accounts-label">Switch account</div>
-                {others.map((a) => (
-                  <button key={a.id} className="pf-nav-item" onClick={() => { onClose(); switchTo(a.id) }}>
-                    <span className="pf-nav-ic">
-                      <Avatar name={a.name} color={a.avatar_color} size={22}
+                <div className="pf-nav-accounts-label">Accounts</div>
+                <button className="pf-nav-item" onClick={onAccounts}>
+                  <span className="pf-nav-faces">
+                    {others.slice(0, 3).map((a) => (
+                      <Avatar key={a.id} name={a.name} color={a.avatar_color} size={24}
                         src={a.avatar_file ? userAvatarUrl(a.id, a.avatar_file) : undefined} />
+                    ))}
+                  </span>
+                  <span className="pf-nav-text">
+                    <span className="pf-nav-label">Switch or manage accounts</span>
+                    <span className="muted pf-nav-hint">
+                      {others.length === 1 ? `${others[0].name} · add or remove` : `${others.length} other accounts · add or remove`}
                     </span>
-                    <span className="pf-nav-text">
-                      <span className="pf-nav-label">{a.name}</span>
-                      <span className="muted pf-nav-hint">{a.email}</span>
-                    </span>
-                    <span className="pf-nav-chev">›</span>
-                  </button>
-                ))}
-                {/* Remove accounts from this device: the accounts sheet's manage view (App.tsx). */}
-                {onManageAccounts && (
-                  <button className="pf-nav-item" onClick={onManageAccounts}>
-                    <span className="pf-nav-ic"><Ic name="user" size={17} /></span>
-                    <span className="pf-nav-text">
-                      <span className="pf-nav-label">Manage accounts</span>
-                      <span className="muted pf-nav-hint">Remove an account from this device</span>
-                    </span>
-                    <span className="pf-nav-chev">›</span>
-                  </button>
-                )}
+                  </span>
+                  <span className="pf-nav-chev">›</span>
+                </button>
               </div>
+            ) : (
+              <button className="pf-nav-item" onClick={() => { onClose(); addAccount() }}>
+                <span className="pf-nav-ic"><Ic name="plus" size={17} /></span>
+                <span className="pf-nav-text">
+                  <span className="pf-nav-label">Add another account</span>
+                  <span className="muted pf-nav-hint">Stay signed in here and sign in as someone else</span>
+                </span>
+                <span className="pf-nav-chev">›</span>
+              </button>
             )}
-            <button className="pf-nav-item" onClick={() => { onClose(); addAccount() }}>
-              <span className="pf-nav-ic"><Ic name="plus" size={17} /></span>
-              <span className="pf-nav-text">
-                <span className="pf-nav-label">Add another account</span>
-                <span className="muted pf-nav-hint">Stay signed in here and sign in as someone else</span>
-              </span>
-              <span className="pf-nav-chev">›</span>
-            </button>
             <button className="pf-nav-item pf-nav-logout" onClick={async () => { if (await confirmLogout(others[0]?.name)) { onClose(); logout() } }}>
               <span className="pf-nav-ic">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

@@ -2904,6 +2904,11 @@ body.is-split-view .tasks-page { flex: 1; min-height: 0; }
    different person's copy of the app. */
 .pf-nav-accounts { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
 .pf-nav-accounts-label { font-size: 10.5px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding: 4px 10px 2px; }
+/* Up to three of the other accounts' faces, overlapped, on the one row that
+   opens the accounts sheet. The ring in the surface colour keeps each edge. */
+.pf-nav-faces { display: flex; flex: none; min-width: 32px; }
+.pf-nav-faces > .avatar { box-shadow: 0 0 0 2px var(--surface); }
+.pf-nav-faces > .avatar + .avatar { margin-left: -8px; }
 
 .pf-nav-logout .pf-nav-label { color: #b91c1c; }
 .pf-nav-logout .pf-nav-ic { background: #fef2f2; color: #b91c1c; }
