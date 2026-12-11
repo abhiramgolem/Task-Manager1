@@ -4775,8 +4775,18 @@ button.reply-quote {
 .task-card-ic { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
 .task-card-kind { flex: 1; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
 .task-card-status { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border: 1px solid; border-radius: 999px; }
-.task-card-title { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* Not clamped any more: a title is at most 200 characters, and the card is now
+   meant to be read where it sits rather than opened to be read. */
+.task-card-title { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+/* The task's notes, usually the message it was made from. Folded past the
+   same length as a long message, by its own "Read more". */
+.task-card-notes { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The card sits on its own surface even inside my own coloured bubble, where
+   .read-more would otherwise turn white or the chat's link colour. */
+.bubble .task-card .read-more, .chat-layout .bubble.user .task-card .read-more { color: var(--primary); text-decoration: none; padding-top: 4px; }
+/* With notes to read, the card takes the room a long message would: wider on
+   a desktop, the whole message column on a phone (max-width holds it there). */
+.bubble.card-bubble:has(.task-card-notes) { width: 420px; }
 .task-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--muted); }
 .task-card-who { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-weight: 600; }
 .task-card-due { display: inline-flex; align-items: center; gap: 4px; }

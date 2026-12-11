@@ -355,10 +355,13 @@ function pollOf(messageId) {
 // A task assigned from the chat, read live from the tasks table so the card
 // shows where the work is NOW (In Progress, Done) rather than how it began. A
 // task deleted since leaves a card that says so instead of a broken link.
+// The notes come too: a task made from a message gets a short title and keeps
+// the message itself as its description, so a card with the title alone left
+// the group unable to read what was asked without opening the task.
 function taskCard(taskId) {
   if (!taskId) return null
   const t = db.prepare(`
-    SELECT t.id, t.title, t.status, t.priority, t.due_date, t.assignee_id,
+    SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date, t.assignee_id,
            u.name AS assignee_name, u.avatar_color AS assignee_color, u.avatar_file AS assignee_avatar
     FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id WHERE t.id=?`).get(taskId)
   return t || { id: taskId, deleted: true }

@@ -24,24 +24,61 @@ const shortDate = (iso?: string | null) => {
 const shortLinks = (text: string) =>
   text.replace(/\bhttps?:\/\/(?:www\.)?([^\s]+)/gi, (_, rest: string) => (rest.length > 32 ? rest.slice(0, 30) + '…' : rest))
 
+// A message longer than this folds behind "Read more", as on WhatsApp — one
+// pasted log should not push a whole conversation off the screen. A task
+// card's notes fold by the same rule, so the two read alike in a thread.
+export const FOLD_CHARS = 700
+export const FOLD_LINES = 14
+export const isLongText = (text: string) => text.length > FOLD_CHARS || text.split('\n').length > FOLD_LINES
+// The folded part: whole lines up to the limit, then whole words, then "…".
+export function foldText(text: string) {
+  let t = text.split('\n').slice(0, FOLD_LINES).join('\n')
+  if (t.length > FOLD_CHARS) {
+    t = t.slice(0, FOLD_CHARS)
+    const sp = t.lastIndexOf(' ')
+    if (sp > FOLD_CHARS * 0.7) t = t.slice(0, sp)
+  }
+  return t.replace(/\s+$/, '') + '…'
+}
+
 // ---------- a task assigned from the chat ----------
 // Read live from the task (server taskCard), so the card says In Progress or
 // Done once the work moves — the chat stays a true picture of who owes what.
+//
+// Its notes are on the card, not only behind "Open task": a task made from a
+// message has a short title ("80-90% are relevant") and the message itself as
+// its notes, and the group could not read what was asked without opening it.
+// A div, not a button, because "Read more" inside it is a button of its own.
 export function TaskCard({ task, meId, onOpen }: { task: TaskRef; meId: string; onOpen: () => void }) {
+  const [unfolded, setUnfolded] = useState(false)
   if (task.deleted) {
     return <div className="task-card gone"><TaskGlyph size={16} /> <span>This task was deleted</span></div>
   }
   const today = todayKey()
   const overdue = !!task.due_date && task.due_date < today && task.status !== 'Done'
   const forMe = task.assignee_id === meId
+  const notes = (task.description || '').trim()
+  const showNotes = !!notes && notes !== (task.title || '').trim()
+  const folded = showNotes && !unfolded && isLongText(notes)
+  // The bubble round the card picks the message on a tap (TAP_SKIP passes
+  // over buttons only), so the card stops the tap once it has opened the task.
+  const open = (e: React.SyntheticEvent) => { e.stopPropagation(); onOpen() }
   return (
-    <button type="button" className={'task-card' + (task.status === 'Done' ? ' done' : '')} onClick={onOpen} aria-label={`Task: ${task.title}. Open it`}>
+    <div role="button" tabIndex={0} className={'task-card' + (task.status === 'Done' ? ' done' : '')} onClick={open}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e) } }}
+      aria-label={`Task: ${task.title}. Open it`}>
       <span className="task-card-top">
         <span className="task-card-ic" aria-hidden="true"><TaskGlyph size={15} /></span>
         <span className="task-card-kind">{forMe ? 'Task for you' : 'Task assigned'}</span>
         <span className="task-card-status" style={{ color: STATUS_COLORS[task.status || 'To Do'], borderColor: 'currentColor' }}>{task.status || 'To Do'}</span>
       </span>
       <span className="task-card-title">{shortLinks(task.title || '')}</span>
+      {showNotes && (
+        <span className="task-card-notes">
+          {folded ? foldText(notes) : notes}
+          {folded && <button type="button" className="read-more" onClick={(e) => { e.stopPropagation(); setUnfolded(true) }}>Read more</button>}
+        </span>
+      )}
       <span className="task-card-meta">
         {task.assignee_id ? (
           <span className="task-card-who">
@@ -53,7 +90,7 @@ export function TaskCard({ task, meId, onOpen }: { task: TaskRef; meId: string; 
         {task.priority && <span className="task-card-pri" style={{ color: PRIORITY_COLORS[task.priority] }}>{task.priority}</span>}
       </span>
       <span className="task-card-open">Open task <Ic name="arrowRight" size={12} /></span>
-    </button>
+    </div>
   )
 }
 

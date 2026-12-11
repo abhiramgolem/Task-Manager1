@@ -33,7 +33,7 @@ import {
   ArchiveGlyph, InfoGlyph, SelectGlyph, ExportGlyph, PencilGlyph, ChevronDown, DotsV, SparkGlyph,
 } from '../components/chat/glyphs'
 import TaskAssignSheet, { Draft } from '../components/chat/TaskAssignSheet'
-import { TaskCard, PollCard, PollVotesSheet, LocationCard, ContactCard, LinkPreview, CallSummaryCard } from '../components/chat/MessageCards'
+import { TaskCard, PollCard, PollVotesSheet, LocationCard, ContactCard, LinkPreview, CallSummaryCard, foldText, isLongText } from '../components/chat/MessageCards'
 import { MessageInfoSheet, DeleteDialog, PollComposer, LocationPicker, ContactPicker, CallsSheet, DescriptionEditor } from '../components/chat/ChatDialogs'
 import MediaViewer from '../components/chat/MediaViewer'
 import AlbumGrid, { ALBUM_MIN } from '../components/chat/AlbumGrid'
@@ -102,8 +102,6 @@ const DESK_MENU_ICONS: Record<string, React.ReactNode> = {
 interface StagedFile { id: string; file: File; url: string | null; caption: string }
 // How many files can wait for one Send.
 const MAX_STAGED = 10
-// A message longer than this folds behind "Read more", as on WhatsApp — one
-// pasted log should not push a whole conversation off the screen.
 // Messages from one person this close together read as one turn (see `cont`).
 const RUN_GAP_MS = 5 * 60_000
 // Photos sent together carry one album id (sendStaged), and that is what makes
@@ -124,18 +122,6 @@ const albumable = (m: Msg) => !!m.file && !m.deleted && !m.kind && !m.call && !m
 const SLIDE_CANCEL_PX = 110
 const SLIDE_LOCK_PX = 70
 const HOLD_TAP_MS = 400
-const FOLD_CHARS = 700
-const FOLD_LINES = 14
-// The folded part: whole lines up to the limit, then whole words, then "…".
-function foldText(text: string) {
-  let t = text.split('\n').slice(0, FOLD_LINES).join('\n')
-  if (t.length > FOLD_CHARS) {
-    t = t.slice(0, FOLD_CHARS)
-    const sp = t.lastIndexOf(' ')
-    if (sp > FOLD_CHARS * 0.7) t = t.slice(0, sp)
-  }
-  return t.replace(/\s+$/, '') + '…'
-}
 // How far a finger drags a message right before letting go replies to it.
 const SWIPE_REPLY_PX = 56
 // Unsent text per chat, kept on this device (WhatsApp's "Draft:" in the list).
@@ -3973,7 +3959,7 @@ export default function Chats() {
               // The text itself: folded behind "Read more" when it is long, and
               // shown whole while searching (the match may be further down).
               const body = m.kind ? '' : (m.body || '')
-              const long = body.length > FOLD_CHARS || body.split('\n').length > FOLD_LINES
+              const long = isLongText(body)
               const folded = long && !unfolded.has(m.id) && !inSearch.trim()
               const shownBody = folded ? foldText(body) : body
               const tick = isTemp ? 'pending' : m.seen ? 'read' : m.delivered ? 'delivered' : 'sent'
@@ -4504,7 +4490,7 @@ export default function Chats() {
           onClose={() => setOpenTaskId(null)}
           onChange={(t) => {
             // Keep the cards in the thread true to the task as it changes here.
-            if (t && t.id) setMessages((p) => p.map((x) => (x.task?.id === t.id ? { ...x, task: { ...x.task!, title: t.title, status: t.status, priority: t.priority, due_date: t.due_date, assignee_id: t.assignee_id } } : x)))
+            if (t && t.id) setMessages((p) => p.map((x) => (x.task?.id === t.id ? { ...x, task: { ...x.task!, title: t.title, description: t.description, status: t.status, priority: t.priority, due_date: t.due_date, assignee_id: t.assignee_id } } : x)))
             else if (activeIdRef.current) loadThread(activeIdRef.current)
             loadWorkload()
           }}
