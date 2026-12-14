@@ -5,6 +5,12 @@
 // missing check-outs are final; everyone in the HRMS, not only the group;
 // Monday posts Saturday's, since Sunday is nobody's working day.
 //
+// That Mon-Sat rule is only a first guess; the HRMS calendar decides (owner
+// decision 2026-12-14, after an off Saturday's report was posted on the
+// Monday): nothing is posted on a morning that is a weekly off or holiday
+// there, and a guessed day that was off is walked back by the HRMS to the
+// last working day. So after an off Saturday, Monday posts Friday's.
+//
 // Which groups: every group the bot is a member of. It is put in the 132cr
 // group once, at boot; a group admin who removes it stops the posts, and the
 // marker below keeps it from being put back. Nothing is posted while the HRMS
@@ -78,9 +84,15 @@ export async function runAttendancePost(at = new Date()) {
   running = true
   lastTry = at.getTime()
   try {
-    const day = previousWorkDay(z.date)
-    const png = await fetchDailyReportImage(day)
-    if (!png) return console.warn(`[attendance-post] no image for ${day}, trying again in ${RETRY_MS / 60_000} min`)
+    const guess = previousWorkDay(z.date)
+    const result = await fetchDailyReportImage(guess, z.date)
+    if (!result) return console.warn(`[attendance-post] no image for ${guess}, trying again in ${RETRY_MS / 60_000} min`)
+    if (result.offDay) {
+      // Marked so the rest of the slot does not ask again.
+      for (const conv of groups) mark(`attendance_post:${conv.id}:${z.date}`)
+      return console.log(`[attendance-post] ${z.date} is an off day in the HRMS (${result.offDay}), nothing posted`)
+    }
+    const { buf: png, date: day } = result
     const bot = db.prepare('SELECT * FROM users WHERE id=?').get(VOPEOPLE_BOT_ID)
     for (const conv of groups) {
       const key = `attendance_post:${conv.id}:${z.date}`
