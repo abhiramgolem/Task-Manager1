@@ -86,16 +86,21 @@ export function verifyHrmsScoresToken(token, nowMs = Date.now()) {
 
 // The HRMS daily attendance report (Reports > Daily) for one day as a PNG, for
 // the image the VoPeople bot posts each working morning (attendancePost.js). A
-// "report" token, which the HRMS accepts on that one route only. Returns the
-// image's bytes, or null with a logged reason: never throws, since a scheduler
-// tick must not die on an HRMS outage. Only a real PNG of a sane size is kept.
+// "report" token, which the HRMS accepts on that one route only. `today` is
+// this server's date: when the HRMS calendar has it as a weekly off or holiday
+// the answer is { offDay } and no image. Otherwise the image's bytes and the
+// date actually drawn (the HRMS walks a weekly-off or holiday `date` back to
+// the last working day, so it can be earlier than asked for). Or null with a
+// logged reason: never throws, since a scheduler tick must not die on an HRMS
+// outage. Only a real PNG of a sane size is kept.
 const REPORT_MAX_BYTES = 5 * 1024 * 1024
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-export async function fetchDailyReportImage(date) {
+export async function fetchDailyReportImage(date, today) {
   if (!hrmsEnabled()) return null
   try {
-    const res = await fetch(`${hrmsBaseUrl()}/api/votask/daily-report?date=${encodeURIComponent(date)}`, {
+    const query = new URLSearchParams({ date, today })
+    const res = await fetch(`${hrmsBaseUrl()}/api/votask/daily-report?${query}`, {
       signal: AbortSignal.timeout(30_000),
       headers: { authorization: `Bearer ${signHrmsToken('votask-report@system', 'report').token}` },
     })
@@ -103,18 +108,25 @@ export async function fetchDailyReportImage(date) {
       console.warn(`[hrms] daily report ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`)
       return null
     }
+    if ((res.headers.get('content-type') || '').includes('application/json')) {
+      const data = await res.json().catch(() => null)
+      if (data?.ok && typeof data.offDay === 'string') return { offDay: data.offDay }
+      console.warn(`[hrms] daily report: unexpected answer ${JSON.stringify(data).slice(0, 120)}`)
+      return null
+    }
     const buf = Buffer.from(await res.arrayBuffer())
     if (buf.length > REPORT_MAX_BYTES || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
       console.warn(`[hrms] daily report: not a PNG (${buf.length} bytes)`)
       return null
     }
-    // The HRMS never draws a day later than its today; say so if it differs.
+    // The HRMS never draws a day later than asked for; say so if it does. Earlier is fine: it
+    // walked a weekly-off or holiday date back to the real last working day.
     const drawn = res.headers.get('x-report-date')
-    if (drawn && drawn !== date) {
+    if (drawn && drawn > date) {
       console.warn(`[hrms] daily report: asked for ${date}, got ${drawn}`)
       return null
     }
-    return buf
+    return { buf, date: drawn || date }
   } catch (e) {
     console.warn('[hrms] daily report failed:', e?.message || e)
     return null
